@@ -15,3 +15,10 @@
 - **Environment verified:** `Python 3.12.3`, `sqlite3` (`SQLite 3.45.1`), std-lib only.
 - **Scope:** `.gitignore`, `AGENTS.md`, `docs/*`, `apps/local-os/` modular backend, tablet-friendly vanilla frontend, and `unittest` suite.
 - **External AI / deploys:** None (deterministic stub provider only; no commit, push, or deploy).
+
+## Session 003 - Handoff review and M0/M1 closure
+- **Date:** 2026-11-29
+- **Milestone:** M0 closed; M1 recorded (no free dev provider)
+- **Commit/push:** 744ed58 pushed to origin/feat/personal-ai-os-foundation
+- **Provider status:** Gemini CLI 403 (cloudaicompanion.companions.generateChat); Antigravity CLI hit quota limits. No working free coding-agent provider. Development continues with deterministic Python + tests.
+- **Billing:** No billing or payment details enabled.
