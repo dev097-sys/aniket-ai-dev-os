@@ -40,3 +40,10 @@
 - **Queues:** created aniket-ai-os-tasks and aniket-ai-os-tasks-dlq. Confirmed with wrangler queues list.
 - **Config:** wrangler.toml has D1 binding and a producer binding for aniket-ai-os-tasks.
 - **Not done:** queue consumer and DLQ wiring (M5). Worker not deployed. Python tests not re-run. OAuth token should be revoked when finished.
+
+## Session 006 - M3 push and test re-verification
+- **Date:** 2026-11-29
+- **Milestone:** M3 push confirmed; M4 not started
+- **Push:** 3e99602 pushed (fcb99e7..3e99602) to origin/feat/personal-ai-os-foundation; git status showed no ahead/behind.
+- **Tests:** local-os unittest re-run: Ran 23 tests in 4.137s, OK.
+- **Not done:** Worker not deployed; no queue consumer or DLQ wiring; no auth (M4).
