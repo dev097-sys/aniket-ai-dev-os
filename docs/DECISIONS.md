@@ -1,0 +1,26 @@
+# Architecture Decisions
+
+## ADR-001 — Preserve the existing repository
+- **Status:** Accepted
+- **Decision:** Evolve the existing ANIKET AI DEV OS repository on feature branches; preserve `README.md` and `ANIKET_PERSONAL_AI_OS_IMPLEMENTATION_GUIDE (1).md` unchanged.
+- **Reason:** Preserve current work and reduce implementation risk.
+
+## ADR-002 — Stage 1 Local Python + SQLite foundation in Cloud Shell
+- **Status:** Accepted
+- **Decision:** Build Stage 1 in `apps/local-os/` using Python `3.12.3` standard library (`http.server`, `sqlite3`, `queue`, `threading`) and a vanilla HTML/CSS/JS dashboard, with zero third-party packages and zero external AI-provider dependencies.
+- **Reason:** Proves persistence, authentication, idempotent task lifecycle, and backend permission gates at ₹0 without requiring Termux or premature Cloudflare account provisioning.
+
+## ADR-003 — Portable schema and modular boundaries for future Cloudflare Workers
+- **Status:** Accepted
+- **Decision:** Use a D1-compatible SQLite schema (`projects`, `tasks`, `task_events`, `memories`, `approvals`, `skills`, `artifacts`, `sessions`, `login_attempts`, `sync_outbox`) and isolate HTTP transport, auth, permissions, task lifecycle, and provider interfaces into small modules.
+- **Reason:** Allows the core data model, API contracts, and UI to port cleanly to Cloudflare Workers + D1 + Queues later.
+
+## ADR-004 — No silent paid fallback (₹0 budget)
+- **Status:** Accepted
+- **Decision:** Keep model execution behind a replaceable `ProviderPort` interface. Stage 1 uses only a deterministic local stub. Future model adapters must pause tasks as `WAITING_FOR_PROVIDER` when free quota is missing or exhausted and never switch to a paid model.
+- **Reason:** Strict ₹0 budget constraint.
+
+## ADR-005 — Backend-enforced approval gates
+- **Status:** Accepted
+- **Decision:** Enforce permission categories (`READ_INTERNAL`, `WRITE_INTERNAL`, `EXTERNAL_READ`, `EXTERNAL_WRITE`, `DESTRUCTIVE`, `SECURITY_CHANGE`, `FINANCIAL`) in backend Python code (`permissions.py`), not in prompts.
+- **Reason:** High autonomy for internal reversible work must never allow unapproved external writes, destructive actions, security changes, or financial actions.

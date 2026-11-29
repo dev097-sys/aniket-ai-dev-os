@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <title>ANIKET PERSONAL AI OS</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div>
+        <p class="eyebrow">STAGE 1 · LOCAL PYTHON + SQLITE</p>
+        <h1>ANIKET PERSONAL AI OS</h1>
+      </div>
+      <p id="health" class="status-pill">Checking service…</p>
+    </header>
+
+    <section class="panel" id="login-panel">
+      <h2>Sign in</h2>
+      <p class="muted">Single-owner session stored in an HttpOnly cookie. Passwords are never saved in browser storage.</p>
+      <label for="password">Owner password</label>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Enter LOCAL_APP_PASSWORD">
+      <div class="actions">
+        <button id="login-btn" type="button">Sign in</button>
+      </div>
+      <p id="login-error" class="error-text" role="status"></p>
+    </section>
+
+    <section id="workspace" hidden>
+      <div class="toolbar">
+        <span class="muted">Worker mode: Deterministic stub (₹0 · no external AI)</span>
+        <div class="actions-inline">
+          <button id="refresh-btn" class="secondary" type="button">Refresh</button>
+          <button id="logout-btn" class="secondary" type="button">Sign out</button>
+        </div>
+      </div>
+
+      <section class="panel">
+        <h2>New task</h2>
+        <label for="task-title">Title</label>
+        <input id="task-title" maxlength="120" placeholder="What should be tracked?">
+        <label for="task-prompt">Instructions</label>
+        <textarea id="task-prompt" rows="4" maxlength="12000" placeholder="Describe the goal and constraints…"></textarea>
+        <label for="task-priority">Priority (1 = highest, 5 = lowest)</label>
+        <select id="task-priority">
+          <option value="1">1 — High</option>
+          <option value="2">2</option>
+          <option value="3" selected>3 — Normal</option>
+          <option value="4">4</option>
+          <option value="5">5 — Low</option>
+        </select>
+        <div class="actions">
+          <button id="submit-task-btn" type="button">Submit task</button>
+        </div>
+        <p id="task-form-status" class="muted" role="status"></p>
+      </section>
+
+      <section class="panel">
+        <h2>Pending &amp; recent approvals</h2>
+        <div id="approvals-list" class="stack"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Tasks</h2>
+        <div id="tasks-list" class="stack"></div>
+      </section>
+
+      <section class="panel" id="task-detail-panel" hidden>
+        <h2>Task detail</h2>
+        <div id="task-detail"></div>
+      </section>
+    </section>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>
