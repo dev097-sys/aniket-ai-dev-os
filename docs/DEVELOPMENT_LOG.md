@@ -22,3 +22,11 @@
 - **Commit/push:** 744ed58 pushed to origin/feat/personal-ai-os-foundation
 - **Provider status:** Gemini CLI 403 (cloudaicompanion.companions.generateChat); Antigravity CLI hit quota limits. No working free coding-agent provider. Development continues with deterministic Python + tests.
 - **Billing:** No billing or payment details enabled.
+
+## Session 004 - M2 Worker and dashboard foundation
+- **Date:** 2026-11-29
+- **Milestone:** M2 complete (local only)
+- **Added:** apps/worker (src/index.js, wrangler.toml, public/index.html, package.json)
+- **Verified locally with wrangler 4.169.1 (wrangler dev --local):** GET /api/health returned 200 application/json {"ok":true}; GET / returned 200 text/html
+- **Repo check:** git status showed only apps/worker added; no unrelated files changed
+- **Not done:** Cloudflare login, D1, Queue, deployment (M3 onward). Local Python app tests not re-run this session.
