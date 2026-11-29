@@ -47,3 +47,14 @@
 - **Push:** 3e99602 pushed (fcb99e7..3e99602) to origin/feat/personal-ai-os-foundation; git status showed no ahead/behind.
 - **Tests:** local-os unittest re-run: Ran 23 tests in 4.137s, OK.
 - **Not done:** Worker not deployed; no queue consumer or DLQ wiring; no auth (M4).
+
+## Session 007 - M4 authentication and security (local)
+- **Date:** 2026-11-29
+- **Milestone:** M4 checklist met locally (wrangler dev --local); remote migration and HTTPS cookie check pending
+- **Added:** apps/worker/migrations/0002_add_auth_tables.sql (sessions, login_attempts), src/security.js, src/session.js, rewritten src/index.js (health route kept), scripts/smoke-auth.sh. Password in git-ignored apps/worker/.dev.vars.
+- **Migration:** 0002 applied LOCALLY only; local tables listed: login_attempts, sessions, tasks, task_events. Not applied to remote D1.
+- **Smoke test (wrangler 4.169.1, local):** scripts/smoke-auth.sh RESULT: 18 passed, 0 failed. Covers health public 200, me/private routes 401 without session, login 403 without/with wrong Origin, 400 malformed JSON, 401 wrong password, 200 login, cookie flags HttpOnly/SameSite=Strict/Path=/Max-Age=604800, no-store, logout 403 without Origin, logout 200, old cookie 401 after logout.
+- **Rate limit:** 5 wrong attempts 401, 6th 429; correct password while blocked 429 with Retry-After 900. Stored ip_hash length 64 (HMAC, no raw IP), attempts 5.
+- **Expiry:** same session cookie: /api/me 200 before, 401 after expires_at forced into the past.
+- **Hygiene:** password value found 0 times in wrangler log and 0 times in repo files; git status showed only the intended files and no .dev.vars.
+- **Not done:** Secure cookie flag over HTTPS (needs deployment, M10); remote migration 0002; production APP_PASSWORD secret; dashboard login screen; auth policy doc in docs; Worker not deployed; OAuth token should be revoked when finished.

@@ -1,9 +1,112 @@
+import {
+  SESSION_TTL_SECONDS,
+  buildSessionCookie,
+  hmacHex,
+  isSameOrigin,
+  json,
+  passwordMatches,
+  readJsonBody,
+} from "./security.js";
+import {
+  clearLoginFailures,
+  createSession,
+  destroySession,
+  loginBlockedFor,
+  recordLoginFailure,
+  requireSession,
+} from "./session.js";
+
+const MAX_PASSWORD_LENGTH = 256;
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+function methodNotAllowed(allow) {
+  return json({ error: "method_not_allowed" }, 405, { Allow: allow });
+}
+
+async function handleLogin(request, env, url) {
+  if (request.method !== "POST") return methodNotAllowed("POST");
+
+  const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ipHash = await hmacHex(env.APP_PASSWORD, "ip:" + clientIp);
+
+  const wait = await loginBlockedFor(env, ipHash);
+  if (wait > 0) {
+    return json({ error: "too_many_attempts" }, 429, { "Retry-After": String(wait) });
+  }
+
+  const body = await readJsonBody(request);
+  if (body.error === "too_large") return json({ error: "payload_too_large" }, 413);
+  if (body.error) return json({ error: "bad_request" }, 400);
+
+  const password = body.data.password;
+  if (
+    typeof password !== "string" ||
+    password.length === 0 ||
+    password.length > MAX_PASSWORD_LENGTH
+  ) {
+    return json({ error: "bad_request" }, 400);
+  }
+
+  if (!(await passwordMatches(password, env.APP_PASSWORD))) {
+    await recordLoginFailure(env, ipHash);
+    return json({ error: "invalid_credentials" }, 401);
+  }
+
+  await clearLoginFailures(env, ipHash);
+  const token = await createSession(env);
+  return json({ authenticated: true }, 200, {
+    "Set-Cookie": buildSessionCookie(token, url, SESSION_TTL_SECONDS),
+  });
+}
+
+async function handleLogout(request, env, url) {
+  if (request.method !== "POST") return methodNotAllowed("POST");
+  await destroySession(request, env);
+  return json({ authenticated: false }, 200, {
+    "Set-Cookie": buildSessionCookie("", url, 0),
+  });
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/api/health") {
-      return Response.json({ ok: true });
+    const path = url.pathname;
+
+    // Public, reveals nothing private.
+    if (path === "/api/health") return Response.json({ ok: true });
+
+    // Everything else that is not /api/* is served by static assets.
+    if (!path.startsWith("/api/")) {
+      return new Response("Not found", { status: 404 });
     }
-    return new Response("Not found", { status: 404 });
+
+    // Fail closed if the secret or database binding is missing.
+    if (!env.APP_PASSWORD || !env.aniket_ai_os_db) {
+      return json({ error: "server_misconfigured" }, 500);
+    }
+
+    // Same-origin check for every state-changing request.
+    if (!SAFE_METHODS.has(request.method) && !isSameOrigin(request, url)) {
+      return json({ error: "forbidden" }, 403);
+    }
+
+    try {
+      if (path === "/api/login") return await handleLogin(request, env, url);
+      if (path === "/api/logout") return await handleLogout(request, env, url);
+
+      // Private by default: every other /api/ route needs a valid session.
+      const denied = await requireSession(request, env);
+      if (denied) return denied;
+
+      if (path === "/api/me") {
+        if (request.method !== "GET") return methodNotAllowed("GET");
+        return json({ authenticated: true });
+      }
+
+      return json({ error: "not_found" }, 404);
+    } catch (err) {
+      console.error("api error:", err && err.name);
+      return json({ error: "server_error" }, 500);
+    }
   },
 };
