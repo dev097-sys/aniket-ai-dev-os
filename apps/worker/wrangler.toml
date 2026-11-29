@@ -5,3 +5,12 @@ compatibility_date = "2026-11-01"
 [assets]
 directory = "./public"
 run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "aniket_ai_os_db"
+database_name = "aniket-ai-os-db"
+database_id = "9c393fd3-0d4f-4002-a0b6-1bc61e9a2c33"
+
+[[queues.producers]]
+queue = "aniket-ai-os-tasks"
+binding = "aniket_ai_os_tasks"

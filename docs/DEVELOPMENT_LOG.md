@@ -30,3 +30,13 @@
 - **Verified locally with wrangler 4.169.1 (wrangler dev --local):** GET /api/health returned 200 application/json {"ok":true}; GET / returned 200 text/html
 - **Repo check:** git status showed only apps/worker added; no unrelated files changed
 - **Not done:** Cloudflare login, D1, Queue, deployment (M3 onward). Local Python app tests not re-run this session.
+
+## Session 005 - M3 Cloud storage and queue
+- **Date:** 2026-11-29
+- **Milestone:** M3 complete
+- **Auth:** wrangler login --device (OAuth). Credentials stored outside the repo.
+- **D1:** created aniket-ai-os-db (APAC). Remote SELECT 1 via binding returned ok=1.
+- **Migration:** migrations/0001_init_core_tables.sql (tasks, task_events, 2 indexes) applied locally and remotely. Tables listed on both.
+- **Queues:** created aniket-ai-os-tasks and aniket-ai-os-tasks-dlq. Confirmed with wrangler queues list.
+- **Config:** wrangler.toml has D1 binding and a producer binding for aniket-ai-os-tasks.
+- **Not done:** queue consumer and DLQ wiring (M5). Worker not deployed. Python tests not re-run. OAuth token should be revoked when finished.
