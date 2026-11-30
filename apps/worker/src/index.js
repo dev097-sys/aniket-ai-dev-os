@@ -16,6 +16,7 @@ import {
   requireSession,
 } from "./session.js";
 import { handleTasksRoute } from "./tasks.js";
+import { handleTaskQueue } from "./consumer.js";
 
 const MAX_PASSWORD_LENGTH = 256;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -69,6 +70,10 @@ async function handleLogout(request, env, url) {
 }
 
 export default {
+  async queue(batch, env) {
+    await handleTaskQueue(batch, env);
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;

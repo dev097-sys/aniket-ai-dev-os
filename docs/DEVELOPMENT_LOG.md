@@ -94,3 +94,23 @@
 - **Local D1 evidence:** task `af9f258a-8907-42df-b481-ea5fbe57715e` status QUEUED priority 3; sync_outbox DISPATCH_QUEUE SENT (synced_at 1796010713).
 - **Resolved UNVERIFIED:** local queue accepted send() with no consumer configured.
 - **Still unproven:** real D1 batch atomicity, queue consumer, remote behaviour.
+
+## Session 012 - M5 queue consumer wired and proven on local Wrangler
+
+- **New** `apps/worker/src/consumer.js` (125 lines, f2194d5764206648): idempotent claim (QUEUED/RETRY_PENDING, or RUNNING with expired 300 s lease), MAX_ATTEMPTS 5, ack only after state is persisted, lease released and retry on error. Sandbox: 11 passed on a SQLite stand-in.
+- **Patched** `src/index.js` (122 lines, 535a505d4e8b2799): `queue()` handler calls `handleTaskQueue`. `wrangler.toml`: consumer `max_retries` 3 -> 5 so the attempt limit is reachable before dead-lettering (DLQ `aniket-ai-os-tasks-dlq` unchanged).
+- **Auth smoke after patch:** 18 passed, 0 failed. **Existing** `scripts/smoke-tasks.sh` (77 lines): 17 passed, 0 failed.
+- **New script** `scripts/smoke-queue.sh` (52 lines, 6c8ecb5d91b2a2a7): 20 passed, 0 failed on wrangler 4.169.1 --local. Task `cc30d5a1` went QUEUED -> COMPLETED, attempt_count 1, `claimed` and `completed` events present; log showed `QUEUE aniket-ai-os-tasks 1/1`.
+- **Local D1 evidence:** sync_outbox 2 rows, both SENT. Task `af9f258a` (from Session 011, created before any consumer existed) is still QUEUED with attempt_count 0: confirms nothing re-dispatches an unclaimed task. Recovery sweep (guide Phase 15) still needed.
+- **Resolved UNVERIFIED:** local queue delivers a message to the consumer.
+- **Still unproven:** RETRY_PENDING and the attempt limit on real Wrangler, dead-letter delivery, duplicate delivery and expired lease on real D1 (sandbox only), real D1 batch atomicity, remote behaviour, deployment.
+
+## Session 012 - M5 queue consumer wired and proven on local Wrangler
+
+- **New** `apps/worker/src/consumer.js` (125 lines, f2194d5764206648): idempotent claim (QUEUED/RETRY_PENDING, or RUNNING with expired 300 s lease), MAX_ATTEMPTS 5, ack only after state is persisted, lease released and retry on error. Sandbox: 11 passed on a SQLite stand-in.
+- **Patched** `src/index.js` (122 lines, 535a505d4e8b2799): `queue()` handler calls `handleTaskQueue`. `wrangler.toml`: consumer `max_retries` 3 -> 5 so the attempt limit is reachable before dead-lettering (DLQ `aniket-ai-os-tasks-dlq` unchanged).
+- **Auth smoke after patch:** 18 passed, 0 failed. **Existing** `scripts/smoke-tasks.sh` (77 lines): 17 passed, 0 failed.
+- **New script** `scripts/smoke-queue.sh` (52 lines, 6c8ecb5d91b2a2a7): 20 passed, 0 failed on wrangler 4.169.1 --local. Task `cc30d5a1` went QUEUED -> COMPLETED, attempt_count 1, `claimed` and `completed` events present; log showed `QUEUE aniket-ai-os-tasks 1/1`.
+- **Local D1 evidence:** sync_outbox 2 rows, both SENT. Task `af9f258a` (from Session 011, created before any consumer existed) is still QUEUED with attempt_count 0: confirms nothing re-dispatches an unclaimed task. Recovery sweep (guide Phase 15) still needed.
+- **Resolved UNVERIFIED:** local queue delivers a message to the consumer.
+- **Still unproven:** RETRY_PENDING and the attempt limit on real Wrangler, dead-letter delivery, duplicate delivery and expired lease on real D1 (sandbox only), real D1 batch atomicity, remote behaviour, deployment.

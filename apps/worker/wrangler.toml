@@ -14,3 +14,10 @@ database_id = "9c393fd3-0d4f-4002-a0b6-1bc61e9a2c33"
 [[queues.producers]]
 queue = "aniket-ai-os-tasks"
 binding = "aniket_ai_os_tasks"
+
+[[queues.consumers]]
+queue = "aniket-ai-os-tasks"
+max_batch_size = 5
+max_batch_timeout = 5
+max_retries = 5
+dead_letter_queue = "aniket-ai-os-tasks-dlq"
