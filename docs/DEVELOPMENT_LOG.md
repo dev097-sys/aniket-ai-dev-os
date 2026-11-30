@@ -65,3 +65,13 @@
 - **State at start:** new Cloud Shell session; branch feat/personal-ai-os-foundation at 0658795, no ahead/behind; docs/ held DECISIONS.md, DEVELOPMENT_LOG.md, REPOSITORY_BASELINE.md (no ARCHITECTURE.md).
 - **Added:** docs/ARCHITECTURE.md (35 lines) with the authentication policy: single owner, APP_PASSWORD secret, hashed 7-day sessions, cookie flags, 5-per-15-minute login throttling with hashed IP, Origin check, route table, fail-closed behaviour, known limits.
 - **Not done:** task status vocabulary, API contract and payload docs (guide Steps 70-72); tasks schema decision (guide schema differs from migration 0001); M5; remote migration 0002; deployment.
+
+## Session 009 - M5 schema decision and remote migrations 0002/0003
+- **Date:** 2026-11-30
+- **Milestone:** M5 schema ready (no task routes or worker code yet); M4 remote migration done
+- **Pre-check (read-only):** SELECT count(*) on tasks and task_events returned 0 and 0 on both local and remote D1.
+- **Decision:** ADR-006 in docs/DECISIONS.md: adopt the guide's task model (projects, tasks with 20 columns, task_events with details_json) and its 11-state status vocabulary, validated in application code, not by a DB CHECK.
+- **Migration:** apps/worker/migrations/0003_rebuild_task_tables.sql (50 lines, checksum prefix 86635258b9571fb8) drops the empty simplified tasks/task_events and creates projects, tasks, task_events plus 3 indexes. Tested in the assistant's sandbox (9 checks) before use.
+- **Local apply:** 0003 applied (9 commands executed successfully); tables listed: d1_migrations, login_attempts, projects, sessions, sqlite_sequence, task_events, tasks.
+- **Remote apply:** migrations list --remote showed only 0002 and 0003 pending; apply ran 4 commands (0002) then 9 commands (0003), both marked done. Remote tables listed: _cf_KV, d1_migrations, login_attempts, projects, sessions, sqlite_sequence, task_events, tasks; tasks has 20 columns.
+- **Not done:** guide Steps 70-72 docs (status vocabulary, API contract, payload) in docs/ARCHITECTURE.md; task create/list routes; queue consumer and DLQ wiring; Worker not deployed; production APP_PASSWORD not set; Secure cookie flag unverified; OAuth token should be revoked when finished.
