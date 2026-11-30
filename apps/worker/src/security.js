@@ -80,7 +80,7 @@ export function json(data, status = 200, extraHeaders = {}) {
 }
 
 // Reads a small JSON object body. Returns {data} or {error}.
-export async function readJsonBody(request) {
+export async function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
   if (!request.body) return { error: "malformed" };
   const reader = request.body.getReader();
   const chunks = [];
@@ -89,7 +89,7 @@ export async function readJsonBody(request) {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel();
       return { error: "too_large" };
     }

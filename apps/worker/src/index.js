@@ -15,6 +15,7 @@ import {
   recordLoginFailure,
   requireSession,
 } from "./session.js";
+import { handleTasksRoute } from "./tasks.js";
 
 const MAX_PASSWORD_LENGTH = 256;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -101,6 +102,10 @@ export default {
       if (path === "/api/me") {
         if (request.method !== "GET") return methodNotAllowed("GET");
         return json({ authenticated: true });
+      }
+
+      if (path === "/api/tasks" || path.startsWith("/api/tasks/")) {
+        return await handleTasksRoute(request, env, path);
       }
 
       return json({ error: "not_found" }, 404);

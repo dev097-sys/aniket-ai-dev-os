@@ -85,3 +85,12 @@
 - **Local apply:** 0004 applied (3 commands executed successfully); sync_outbox listed among local tables.
 - **Remote apply:** migrations apply --remote listed only 0004 as pending; Executed 3 commands; marked done. Remote table list was not re-queried after this apply.
 - **Not done:** task create/list routes (guide Step 73), queue consumer and DLQ wiring (Steps 74-75), dashboard task UI (Step 76), end-to-end test (Step 77); Worker not deployed; production APP_PASSWORD not set; Secure cookie flag unverified; OAuth token should be revoked when finished.
+
+## Session 011 - M5 task routes live on local Wrangler
+
+- **Patched in** the dormant task routes: `src/security.js` (113 lines, f581f8acde168b90), `src/index.js` (117 lines, e1e503f0e76ac2ed), `src/tasks.js` (195 lines, f2c72b3b1849e0ac).
+- **Auth smoke after patch:** 18 passed, 0 failed.
+- **New script** `scripts/smoke-tasks.sh` (77 lines, 6fab9516264297d3): 17 passed, 0 failed on wrangler 4.169.1 --local (401, login, two 403s, create 201, list + no prompt leak, get-one + events, five 400s, 404, 405).
+- **Local D1 evidence:** task `af9f258a-8907-42df-b481-ea5fbe57715e` status QUEUED priority 3; sync_outbox DISPATCH_QUEUE SENT (synced_at 1796010713).
+- **Resolved UNVERIFIED:** local queue accepted send() with no consumer configured.
+- **Still unproven:** real D1 batch atomicity, queue consumer, remote behaviour.
