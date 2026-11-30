@@ -129,3 +129,10 @@
 - **Bug found and fixed in testing:** first version had the handler signature as `(event, ctx, env)`; Workers call `scheduled(controller, env, ctx)`. Symptom: "binding missing" and "ctx.waitUntil is not a function", HTTP 500 from `/__scheduled`. Nothing was swept.
 - **Evidence** (wrangler 4.169.1 --local --test-scheduled, `/__scheduled` returned 200): real orphan `af9f258a` QUEUED -> COMPLETED attempts 1 (log `sweep: outbox=1 stuck=1`); planted PENDING outbox row for a UUID task -> outbox SENT, task COMPLETED attempts 1 (log `sweep: outbox=1 stuck=0`). A first synthetic task with a non-UUID id was not processed (consumer treats it as malformed); test rows deleted afterwards.
 - **Still unproven:** the real cron firing on a deployed Worker, dead-letter delivery, duplicate delivery and expired-lease reclaim on real D1 (sandbox only), real D1 batch atomicity, remote behaviour, deployment. No `sweep` smoke script in the repo yet.
+
+## Session 015 - M5 sweep smoke script
+
+- **New** `apps/worker/scripts/smoke-sweep.sh` (44 lines, 6cdb556cc4a6a11f): plants three UUID tasks in the local D1 (A: QUEUED 700 s old; B: QUEUED with PENDING outbox 120 s old; C: fresh QUEUED with fresh PENDING outbox), fires `/__scheduled`, polls up to 30 s, checks, and deletes its own rows on exit.
+- **Result** (wrangler 4.169.1 --local --test-scheduled): 6 passed, 0 failed. A and B reached COMPLETED, B outbox SENT, C left PENDING/QUEUED (the sweep does not touch fresh work).
+- **Local smoke suite now:** smoke-auth 18, smoke-tasks 17, smoke-queue 20, smoke-sweep 6, all passing against local Wrangler. The failure-path run (Session 013) is a manual procedure, not a script.
+- **Still unproven:** real cron on a deployed Worker, dead-letter delivery, duplicate delivery and expired-lease reclaim on real D1 (sandbox only), real D1 batch atomicity, remote behaviour, deployment.
