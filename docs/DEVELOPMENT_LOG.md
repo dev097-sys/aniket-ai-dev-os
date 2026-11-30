@@ -114,3 +114,10 @@
 - **Local D1 evidence:** sync_outbox 2 rows, both SENT. Task `af9f258a` (from Session 011, created before any consumer existed) is still QUEUED with attempt_count 0: confirms nothing re-dispatches an unclaimed task. Recovery sweep (guide Phase 15) still needed.
 - **Resolved UNVERIFIED:** local queue delivers a message to the consumer.
 - **Still unproven:** RETRY_PENDING and the attempt limit on real Wrangler, dead-letter delivery, duplicate delivery and expired lease on real D1 (sandbox only), real D1 batch atomicity, remote behaviour, deployment.
+
+## Session 013 - M5 consumer failure path proven on local Wrangler
+
+- **Method:** temporary `throw` on the first line of `runTask` (reverted with `git checkout`; tree clean afterwards), real `wrangler dev --local`, one task created through the API and polled every 3 s.
+- **Result:** QUEUED -> RETRY_PENDING (attempt_count 1 to 5) -> FAILED at attempt_count 6. 5 `claimed` events, 1 `attempt_limit_reached` event. The 6th delivery is claimed, rejected by `attempt_count > MAX_ATTEMPTS` and acked, which lines up with `max_retries = 5` (6 deliveries).
+- **Note:** this path acks the final message, so nothing is dead-lettered. DLQ delivery is only reached if the handler crashes outside its try block.
+- **Still unproven:** dead-letter delivery, duplicate delivery and expired-lease reclaim on real D1 (sandbox only), real D1 batch atomicity, remote behaviour, deployment. Recovery sweep for unclaimed QUEUED tasks (e.g. `af9f258a`) not built.
