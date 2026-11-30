@@ -17,6 +17,7 @@ import {
 } from "./session.js";
 import { handleTasksRoute } from "./tasks.js";
 import { handleTaskQueue } from "./consumer.js";
+import { sweepTasks } from "./sweep.js";
 
 const MAX_PASSWORD_LENGTH = 256;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -70,6 +71,10 @@ async function handleLogout(request, env, url) {
 }
 
 export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(sweepTasks(env));
+  },
+
   async queue(batch, env) {
     await handleTaskQueue(batch, env);
   },

@@ -121,3 +121,11 @@
 - **Result:** QUEUED -> RETRY_PENDING (attempt_count 1 to 5) -> FAILED at attempt_count 6. 5 `claimed` events, 1 `attempt_limit_reached` event. The 6th delivery is claimed, rejected by `attempt_count > MAX_ATTEMPTS` and acked, which lines up with `max_retries = 5` (6 deliveries).
 - **Note:** this path acks the final message, so nothing is dead-lettered. DLQ delivery is only reached if the handler crashes outside its try block.
 - **Still unproven:** dead-letter delivery, duplicate delivery and expired-lease reclaim on real D1 (sandbox only), real D1 batch atomicity, remote behaviour, deployment. Recovery sweep for unclaimed QUEUED tasks (e.g. `af9f258a`) not built.
+
+## Session 014 - M5 recovery sweep (cron) proven on local Wrangler
+
+- **New** `apps/worker/src/sweep.js` (75 lines, 95a472a36638a667): `sweepTasks(env)` re-sends (1) `sync_outbox` DISPATCH_QUEUE rows still PENDING after 60 s and marks them SENT, (2) tasks still QUEUED after 600 s, bumping `updated_at` so each is retried at most once per 10 min. Max 5 per source per run. Duplicates are safe because the consumer's atomic claim skips running/finished tasks. Writes no task events (task_events columns not inspected).
+- **Patched** `src/index.js` (127 lines, fd4984f91421b218): `scheduled(controller, env, ctx)` calls `ctx.waitUntil(sweepTasks(env))`. `wrangler.toml`: `[triggers] crons = ["*/5 * * * *"]`.
+- **Bug found and fixed in testing:** first version had the handler signature as `(event, ctx, env)`; Workers call `scheduled(controller, env, ctx)`. Symptom: "binding missing" and "ctx.waitUntil is not a function", HTTP 500 from `/__scheduled`. Nothing was swept.
+- **Evidence** (wrangler 4.169.1 --local --test-scheduled, `/__scheduled` returned 200): real orphan `af9f258a` QUEUED -> COMPLETED attempts 1 (log `sweep: outbox=1 stuck=1`); planted PENDING outbox row for a UUID task -> outbox SENT, task COMPLETED attempts 1 (log `sweep: outbox=1 stuck=0`). A first synthetic task with a non-UUID id was not processed (consumer treats it as malformed); test rows deleted afterwards.
+- **Still unproven:** the real cron firing on a deployed Worker, dead-letter delivery, duplicate delivery and expired-lease reclaim on real D1 (sandbox only), real D1 batch atomicity, remote behaviour, deployment. No `sweep` smoke script in the repo yet.
