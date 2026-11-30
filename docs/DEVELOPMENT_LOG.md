@@ -58,3 +58,10 @@
 - **Expiry:** same session cookie: /api/me 200 before, 401 after expires_at forced into the past.
 - **Hygiene:** password value found 0 times in wrangler log and 0 times in repo files; git status showed only the intended files and no .dev.vars.
 - **Not done:** Secure cookie flag over HTTPS (needs deployment, M10); remote migration 0002; production APP_PASSWORD secret; dashboard login screen; auth policy doc in docs; Worker not deployed; OAuth token should be revoked when finished.
+
+## Session 008 - Auth policy documented
+- **Date:** 2026-11-30
+- **Milestone:** M4 documentation (guide Step 69); no code changed
+- **State at start:** new Cloud Shell session; branch feat/personal-ai-os-foundation at 0658795, no ahead/behind; docs/ held DECISIONS.md, DEVELOPMENT_LOG.md, REPOSITORY_BASELINE.md (no ARCHITECTURE.md).
+- **Added:** docs/ARCHITECTURE.md (35 lines) with the authentication policy: single owner, APP_PASSWORD secret, hashed 7-day sessions, cookie flags, 5-per-15-minute login throttling with hashed IP, Origin check, route table, fail-closed behaviour, known limits.
+- **Not done:** task status vocabulary, API contract and payload docs (guide Steps 70-72); tasks schema decision (guide schema differs from migration 0001); M5; remote migration 0002; deployment.
