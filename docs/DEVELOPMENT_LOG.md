@@ -75,3 +75,13 @@
 - **Local apply:** 0003 applied (9 commands executed successfully); tables listed: d1_migrations, login_attempts, projects, sessions, sqlite_sequence, task_events, tasks.
 - **Remote apply:** migrations list --remote showed only 0002 and 0003 pending; apply ran 4 commands (0002) then 9 commands (0003), both marked done. Remote tables listed: _cf_KV, d1_migrations, login_attempts, projects, sessions, sqlite_sequence, task_events, tasks; tasks has 20 columns.
 - **Not done:** guide Steps 70-72 docs (status vocabulary, API contract, payload) in docs/ARCHITECTURE.md; task create/list routes; queue consumer and DLQ wiring; Worker not deployed; production APP_PASSWORD not set; Secure cookie flag unverified; OAuth token should be revoked when finished.
+
+## Session 010 - Task model docs and sync_outbox migration
+- **Date:** 2026-11-30
+- **Milestone:** M5 preparation (docs and schema only; no task routes or worker code yet)
+- **Docs:** docs/ARCHITECTURE.md extended to 94 lines (checksum prefix a95e2d39ddafc5cc) with the status vocabulary, API contract, task payload with proposed limits, and the creation order with the dispatch outbox (guide Steps 70-72).
+- **Correction:** guide Step 73 needs the sync_outbox table, which migration 0003 did not create. Recorded as ADR-007.
+- **Migration:** apps/worker/migrations/0004_add_sync_outbox.sql (14 lines, checksum prefix 697048bc7b7cb997) creates sync_outbox and idx_sync_outbox_status. Tested in the assistant's sandbox after 0001-0003 before use.
+- **Local apply:** 0004 applied (3 commands executed successfully); sync_outbox listed among local tables.
+- **Remote apply:** migrations apply --remote listed only 0004 as pending; Executed 3 commands; marked done. Remote table list was not re-queried after this apply.
+- **Not done:** task create/list routes (guide Step 73), queue consumer and DLQ wiring (Steps 74-75), dashboard task UI (Step 76), end-to-end test (Step 77); Worker not deployed; production APP_PASSWORD not set; Secure cookie flag unverified; OAuth token should be revoked when finished.

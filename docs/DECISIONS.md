@@ -29,3 +29,8 @@
 - **Status:** Accepted
 - **Decision:** Replace the simplified `tasks` and `task_events` tables from migration 0001 with the guide's task model, and add `projects`, through migration `0003_rebuild_task_tables.sql`. Task status uses the shared vocabulary `CREATED, QUEUED, RUNNING, WAITING_FOR_APPROVAL, WAITING_FOR_INPUT, WAITING_FOR_PROVIDER, VALIDATING, COMPLETED, RETRY_PENDING, FAILED, CANCELLED`, validated in application code from one shared list rather than by a database CHECK. Only the tables M5 needs are rebuilt; memories, approvals, skills, artifacts and sync_outbox arrive with their own milestones.
 - **Reason:** Migration 0001 allowed only five lowercase statuses via a CHECK, and SQLite cannot alter a CHECK, so adopting the guide's states needed a rebuild anyway. Both `tasks` and `task_events` held 0 rows locally and remotely on 2026-11-30, so the rebuild lost no data. This also matches ADR-003 (schema) and ADR-004 (`WAITING_FOR_PROVIDER`).
+
+## ADR-007 - sync_outbox is part of M5, not a later milestone
+- **Status:** Accepted
+- **Decision:** Add the guide's `sync_outbox` table in migration `0004_add_sync_outbox.sql` now. This corrects the scope note in ADR-006, which said `sync_outbox` would arrive with a later milestone.
+- **Reason:** Guide Step 73 saves the task, its first event and a `DISPATCH_QUEUE` outbox row in one atomic batch before the queue send, so a failed send never loses a task. That needs `sync_outbox` in M5. The migration only adds a new table and one index, so no existing data is affected.

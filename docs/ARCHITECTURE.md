@@ -33,3 +33,62 @@ This file records design decisions as they are implemented. Anything marked "not
 **Static assets.** Files in `apps/worker/public` are public by design. The placeholder dashboard holds no private data. A future dashboard must load private data only through `/api/*`, and only after `/api/me` succeeds.
 
 **Known limits.** Single owner only. No password-change tool beyond replacing the secret; changing the secret does not end existing sessions. Local throttling shares one bucket. The `Secure` cookie flag and production secret are pending deployment (M10).
+
+## Task model (M5; schema applied, routes not yet built)
+
+### Status vocabulary
+
+A task's `status` uses exactly these values. They are defined once in application code and never spelled differently elsewhere. The database does not enforce them (ADR-006).
+
+| Status | Meaning |
+|---|---|
+| `CREATED` | Reserved. The first release inserts new tasks directly as `QUEUED`. |
+| `QUEUED` | Saved and waiting for the queue consumer. |
+| `RUNNING` | Claimed by a consumer; `lease_until` is set. |
+| `WAITING_FOR_APPROVAL` | Reserved: paused until the owner approves an action. |
+| `WAITING_FOR_INPUT` | Reserved: needs more information from the owner. |
+| `WAITING_FOR_PROVIDER` | Reserved: model quota missing or exhausted. Never falls back to a paid model (ADR-004). |
+| `VALIDATING` | Reserved: output is being checked. |
+| `COMPLETED` | Finished with a saved result. |
+| `RETRY_PENDING` | An attempt failed; eligible for another attempt. |
+| `FAILED` | Gave up after the attempt limit; the reason is stored. |
+| `CANCELLED` | Reserved: stopped by the owner. |
+
+Transitions used in M5: `QUEUED` to `RUNNING` by a conditional claim, then `COMPLETED`. A failed attempt goes `RUNNING` to `RETRY_PENDING` and back to `RUNNING`. After the attempt limit the task becomes `FAILED`. A `RUNNING` task whose lease has expired may be claimed again. The attempt limit is chosen when the consumer is built. The browser never sets a status.
+
+### API contract
+
+| Route | Method | Purpose | Access | State |
+|---|---|---|---|---|
+| `/api/health` | GET | Basic service status | Public | Implemented |
+| `/api/login` | POST | Create a session | Public, throttled | Implemented |
+| `/api/me` | GET | Validate the current session | Session cookie | Implemented |
+| `/api/logout` | POST | End the session | Origin-checked | Implemented |
+| `/api/tasks` | GET | Latest 50 tasks, newest first | Session cookie | M5 |
+| `/api/tasks` | POST | Create and enqueue a task | Session cookie | M5 |
+| `/api/tasks/:id` | GET | One task and its latest 50 events | Session cookie | M5 |
+| `/api/memories` | GET, POST | Search or add approved memories | Session cookie | Later (M7) |
+| `/api/approvals` | GET | List approval requests | Session cookie | Later (M8) |
+| `/api/approvals/:id` | POST | Approve or reject a proposed action | Session cookie | Later (M8) |
+
+### Task payload
+
+```json
+{
+  "title": "Summarise the project architecture",
+  "prompt": "Read the project documentation and prepare a factual architecture summary.",
+  "project_id": null,
+  "priority": 3,
+  "agent_type": "general"
+}
+```
+
+Proposed limits (adjustable before implementation): `title` 1 to 200 characters; `prompt` 1 to 8000 characters; `priority` an integer from 1 to 5 (default 3); `agent_type` only `general` for now (default `general`); `project_id` must be `null` until project routes exist; request body at most 32 KB. Unknown fields, and any attempt to send `id`, `status`, `output_text`, `output_json`, `model_provider`, `model_name`, `attempt_count`, `lease_until` or a timestamp, are rejected with 400.
+
+The server creates the task ID (a UUID) and every timestamp, and controls status and queue dispatch. The browser must not choose a task's status or report a task as completed.
+
+### Creation order and the dispatch outbox
+
+`POST /api/tasks` saves the task (status `QUEUED`), a `task_events` row and a `sync_outbox` row (operation `DISPATCH_QUEUE`, payload containing only the task ID) in one atomic D1 batch. Only after that succeeds does it send `{"taskId": "..."}` to the queue binding `aniket_ai_os_tasks`, then mark the outbox row `SENT`. If the send fails, the outbox row stays `PENDING` and a safe event is recorded, so the task is never lost.
+
+The `sync_outbox` table is required for this and is **not yet in the database**. Migration `0004` will add it. (This corrects the scope note in ADR-006.)
