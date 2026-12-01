@@ -1,12 +1,48 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ANIKET PERSONAL AI OS</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ANIKET PERSONAL AI OS</title>
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<h1>ANIKET PERSONAL AI OS</h1>
-<p>Dashboard placeholder. Worker foundation only (M2).</p>
+  <main class="shell">
+    <p class="eyebrow">PERSONAL AI WORKSPACE</p>
+    <h1>ANIKET PERSONAL AI OS</h1>
+
+    <section class="panel" id="login">
+      <h2>Log in</h2>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password">
+      <button id="login-btn">Log in</button>
+      <p id="login-msg" class="muted"></p>
+    </section>
+
+    <div id="app" hidden>
+      <section class="panel">
+        <h2>New task</h2>
+        <label for="title">Title</label>
+        <input id="title" maxlength="200">
+        <label for="prompt">Instructions</label>
+        <textarea id="prompt" rows="5" maxlength="8000"></textarea>
+        <button id="submit">Submit task</button>
+        <p id="task-msg" class="muted"></p>
+        <p class="muted">Tasks currently run a placeholder worker. No AI model is called yet.</p>
+      </section>
+
+      <section class="panel">
+        <div class="row">
+          <h2>Tasks</h2>
+          <button id="refresh" class="secondary">Refresh</button>
+        </div>
+        <p id="list-msg" class="muted"></p>
+        <div id="tasks"></div>
+      </section>
+
+      <button id="logout" class="secondary">Log out</button>
+    </div>
+  </main>
+  <script src="/app.js" defer></script>
 </body>
 </html>
