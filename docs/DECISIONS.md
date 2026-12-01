@@ -34,3 +34,8 @@
 - **Status:** Accepted
 - **Decision:** Add the guide's `sync_outbox` table in migration `0004_add_sync_outbox.sql` now. This corrects the scope note in ADR-006, which said `sync_outbox` would arrive with a later milestone.
 - **Reason:** Guide Step 73 saves the task, its first event and a `DISPATCH_QUEUE` outbox row in one atomic batch before the queue send, so a failed send never loses a task. That needs `sync_outbox` in M5. The migration only adds a new table and one index, so no existing data is affected.
+
+## ADR-008 - Consumer and recovery sweep parameters for M5
+- **Status:** Accepted
+- **Decision:** A task is tried at most 5 times, after which it is marked FAILED with `attempt_limit_reached` (`max_retries` 5). A consumer claims a task with a 300 second lease. A cron sweep runs every 5 minutes and re-sends unsent outbox rows older than 60 seconds and QUEUED tasks older than 600 seconds, at most 5 per source per run. Fresh work is left alone.
+- **Reason:** Safe defaults for a single owner at Rs 0. They only matter when something breaks, they cannot cause cost, and they are easy to change later by editing the constants and recording a new decision. Duplicate delivery is safe because the consumer's atomic claim skips running or finished tasks. Proven locally only (smoke-queue 20 passed, smoke-sweep 6 passed); the real cron on a deployed Worker is not yet proven.
