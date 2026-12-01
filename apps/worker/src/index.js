@@ -97,7 +97,7 @@ export default {
     }
 
     // Same-origin check for every state-changing request.
-    if (!SAFE_METHODS.has(request.method) && !isSameOrigin(request, url)) {
+    if (!SAFE_METHODS.has(request.method) && !isSameOrigin(request, url, env.ALLOWED_ORIGIN)) {
       return json({ error: "forbidden" }, 403);
     }
 

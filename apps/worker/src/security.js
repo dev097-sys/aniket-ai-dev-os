@@ -62,9 +62,9 @@ export function buildSessionCookie(token, url, maxAge) {
   return parts.join("; ");
 }
 
-export function isSameOrigin(request, url) {
+export function isSameOrigin(request, url, allowedOrigin) {
   const origin = request.headers.get("Origin");
-  return origin !== null && origin === url.origin;
+  return origin !== null && (origin === url.origin || (Boolean(allowedOrigin) && origin === allowedOrigin));
 }
 
 export function json(data, status = 200, extraHeaders = {}) {
