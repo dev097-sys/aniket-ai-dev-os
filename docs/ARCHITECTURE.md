@@ -34,6 +34,8 @@ This file records design decisions as they are implemented. Anything marked "not
 
 **Known limits.** Single owner only. No password-change tool beyond replacing the secret; changing the secret does not end existing sessions. Local throttling shares one bucket. The `Secure` cookie flag and production secret are pending deployment (M10).
 
+**Local preview origin.** `ALLOWED_ORIGIN` is an optional variable that lets one extra origin pass the Origin check, so the dashboard works through Cloud Shell Web Preview. It is read only from the git-ignored `.dev.vars` and must NEVER be set in production (`wrangler.toml` vars or secrets). Exact match only, so lookalike origins are rejected. When it is unset, only the request's own origin is accepted. Covered by `scripts/smoke-origin.sh`, which skips itself when the variable is unset.
+
 ## Task model (M5; schema applied, routes not yet built)
 
 ### Status vocabulary

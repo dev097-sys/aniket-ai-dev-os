@@ -136,3 +136,14 @@
 - **Result** (wrangler 4.169.1 --local --test-scheduled): 6 passed, 0 failed. A and B reached COMPLETED, B outbox SENT, C left PENDING/QUEUED (the sweep does not touch fresh work).
 - **Local smoke suite now:** smoke-auth 18, smoke-tasks 17, smoke-queue 20, smoke-sweep 6, all passing against local Wrangler. The failure-path run (Session 013) is a manual procedure, not a script.
 - **Still unproven:** real cron on a deployed Worker, dead-letter delivery, duplicate delivery and expired-lease reclaim on real D1 (sandbox only), real D1 batch atomicity, remote behaviour, deployment.
+
+## Session 016 - M5 dashboard UI and local preview origin
+
+- **New** dashboard files in `apps/worker/public/`: `index.html` (48 lines), `app.js` (129 lines), `style.css` (28 lines). Login form, task list, task details panel, Log out. Timestamps from the API are epoch seconds. Task list refreshes by polling every 5 seconds.
+- **Changed** `src/security.js` and `src/index.js`: `isSameOrigin` now also accepts one optional extra origin from the `ALLOWED_ORIGIN` variable. Exact match only, so a lookalike such as the allowed origin followed by `.evil.example` is rejected.
+- **Rule** `ALLOWED_ORIGIN` lives only in the git-ignored `.dev.vars` for local Web Preview testing. It must NEVER be set in production (`wrangler.toml` vars or secrets). If it is unset, only the request's own origin is accepted.
+- **Verified** on the real dashboard through Web Preview: login, a task reaching COMPLETED, a task FAILED with `attempt_limit_reached`, the Details panel, and Log out (reload shows the login form).
+- **Smoke results** (local Wrangler): auth 18, tasks 17, queue 20, sweep 6, origin 4. All passed, 0 failed.
+- **New** `apps/worker/scripts/smoke-origin.sh` (24 lines): sends malformed JSON to `/api/login` with different Origin headers. Allowed and own origin give 400, stranger and lookalike give 403. Prints SKIP when `ALLOWED_ORIGIN` is unset.
+- **Commits** `90136ac` (dashboard login and task UI) and `aab5346` (optional extra origin and smoke-origin.sh). Local only, not pushed yet.
+- **Still unproven:** strict behaviour with `ALLOWED_ORIGIN` removed (no test), polling while the tab is hidden, `Secure` cookie flag over HTTPS, production `APP_PASSWORD`, deployment, real cron, remote D1 use by the consumer and sweep.
