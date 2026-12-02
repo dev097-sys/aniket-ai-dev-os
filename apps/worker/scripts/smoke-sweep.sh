@@ -21,7 +21,7 @@ cleanup() {
 trap cleanup EXIT
 
 ins() { sql "INSERT INTO tasks (id,title,prompt,status,created_at,updated_at) VALUES ('$1','sweep smoke','x','QUEUED',$2,$2);" > /dev/null; }
-ob() { sql "INSERT INTO sync_outbox (id,entity_type,entity_id,operation,payload_json,status,created_at) VALUES ('$1','task','$2','DISPATCH_QUEUE','{\\"taskId\\":\\"$2\\"}','PENDING',$3);" > /dev/null; }
+ob() { sql "INSERT INTO sync_outbox (id,entity_type,entity_id,operation,payload_json,status,created_at) VALUES ('$1','task','$2','DISPATCH_QUEUE',json_object('taskId','$2'),'PENDING',$3);" > /dev/null; }
 ins "$A" $((N-700))
 ins "$B" "$N"; ob smk-ob-b "$B" $((N-120))
 ins "$C" "$N"; ob smk-ob-c "$C" "$N"
