@@ -1,0 +1,44 @@
+name: Worker validation
+
+on:
+  push:
+    paths:
+      - "apps/worker/**"
+      - ".github/workflows/worker-validation.yml"
+  pull_request:
+    paths:
+      - "apps/worker/**"
+      - ".github/workflows/worker-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  worker-smoke-tests:
+    name: Local D1 + Worker smoke suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pinned Wrangler
+        run: |
+          npm install --global wrangler@4.169.1
+          wrangler --version
+
+      - name: Run isolated local smoke suite
+        run: bash apps/worker/scripts/ci-smoke.sh
+        env:
+          WRANGLER_SEND_METRICS: "false"
+          NO_D1_WARNING: "true"

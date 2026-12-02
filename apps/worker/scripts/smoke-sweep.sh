@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Local smoke test for the recovery sweep. Needs: npx wrangler dev --local --port 8787 --test-scheduled
+# Local smoke test for the recovery sweep. Needs: wrangler dev --local --port 8787 --test-scheduled
 # Plants three UUID tasks in the LOCAL D1, fires the cron handler, checks the outcome, then deletes them.
 set -u
 BASE="${BASE:-http://localhost:8787}"
+WRANGLER_BIN="${WRANGLER_BIN:-wrangler}"
 DB=aniket_ai_os_db
 pass=0; fail=0
 check() {
   if [ "$2" = "$3" ]; then echo "PASS $1 ($3)"; pass=$((pass+1))
   else echo "FAIL $1 (expected $2, got $3)"; fail=$((fail+1)); fi
 }
-sql() { npx wrangler d1 execute "$DB" --local --command "$1" 2>&1; }
+sql() { "$WRANGLER_BIN" d1 execute "$DB" --local --command "$1" 2>&1; }
 val() { sql "$1" | grep '"r"' | head -n 1 | sed 's/.*: "\(.*\)"/\1/'; }
 uuid() { cat /proc/sys/kernel/random/uuid; }
 
@@ -20,7 +21,7 @@ cleanup() {
 trap cleanup EXIT
 
 ins() { sql "INSERT INTO tasks (id,title,prompt,status,created_at,updated_at) VALUES ('$1','sweep smoke','x','QUEUED',$2,$2);" > /dev/null; }
-ob() { sql "INSERT INTO sync_outbox (id,entity_type,entity_id,operation,payload_json,status,created_at) VALUES ('$1','task','$2','DISPATCH_QUEUE','{\"taskId\":\"$2\"}','PENDING',$3);" > /dev/null; }
+ob() { sql "INSERT INTO sync_outbox (id,entity_type,entity_id,operation,payload_json,status,created_at) VALUES ('$1','task','$2','DISPATCH_QUEUE','{\\"taskId\\":\\"$2\\"}','PENDING',$3);" > /dev/null; }
 ins "$A" $((N-700))
 ins "$B" "$N"; ob smk-ob-b "$B" $((N-120))
 ins "$C" "$N"; ob smk-ob-c "$C" "$N"
