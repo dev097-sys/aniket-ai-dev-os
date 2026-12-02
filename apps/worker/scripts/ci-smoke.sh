@@ -58,6 +58,8 @@ printf 'APP_PASSWORD=%s\nALLOWED_ORIGIN=%s\n' "$CI_APP_PASSWORD" "$ALLOWED_ORIGI
 
 export WRANGLER_SEND_METRICS=false
 export NO_D1_WARNING=true
+# Keep direct D1 CLI assertions on the same isolated database as Wrangler dev.
+export WRANGLER_PERSIST_TO="$PERSIST_DIR"
 
 echo "Applying migrations to an isolated local D1 database..."
 "$WRANGLER_BIN" d1 migrations apply "$DB_NAME" --local --persist-to "$PERSIST_DIR"
