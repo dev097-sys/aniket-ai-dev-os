@@ -8,10 +8,35 @@ DB=aniket_ai_os_db
 pass=0; fail=0
 check() {
   if [ "$2" = "$3" ]; then echo "PASS $1 ($3)"; pass=$((pass+1))
-  else echo "FAIL $1 (expected $2, got $3)"; fail=$((fail+1)); fi
+  else echo "FAIL $1 (expected $2, got ${3:-<empty>})"; fail=$((fail+1)); fi
 }
-sql() { "$WRANGLER_BIN" d1 execute "$DB" --local --command "$1" 2>&1; }
-val() { sql "$1" | grep '"r"' | head -n 1 | sed 's/.*: "\(.*\)"/\1/'; }
+# Always request machine-readable output: Wrangler's human table format is not stable
+# across versions and must not be parsed with grep/sed.
+sql() { "$WRANGLER_BIN" d1 execute "$DB" --local --json --command "$1" 2>&1; }
+val() {
+  local output
+  output="$(sql "$1")" || return 1
+  printf '%s' "$output" | node -e '
+    let s = "";
+    process.stdin.on("data", d => s += d);
+    process.stdin.on("end", () => {
+      try {
+        const root = JSON.parse(s);
+        function find(value) {
+          if (Array.isArray(value)) {
+            for (const item of value) { const found = find(item); if (found !== undefined) return found; }
+          } else if (value && typeof value === "object") {
+            if (Object.prototype.hasOwnProperty.call(value, "r")) return value.r;
+            for (const item of Object.values(value)) { const found = find(item); if (found !== undefined) return found; }
+          }
+          return undefined;
+        }
+        const result = find(root);
+        if (result !== undefined && result !== null) process.stdout.write(String(result));
+      } catch { process.exitCode = 2; }
+    });
+  '
+}
 uuid() { cat /proc/sys/kernel/random/uuid; }
 
 A=$(uuid); B=$(uuid); C=$(uuid); N=$(date +%s)
@@ -25,6 +50,12 @@ ob() { sql "INSERT INTO sync_outbox (id,entity_type,entity_id,operation,payload_
 ins "$A" $((N-700))
 ins "$B" "$N"; ob smk-ob-b "$B" $((N-120))
 ins "$C" "$N"; ob smk-ob-c "$C" "$N"
+
+# Verify fixtures exist before triggering the asynchronous scheduled handler.
+check "fixture A inserted" 1 "$(val "SELECT COUNT(*) AS r FROM tasks WHERE id='$A';")"
+check "fixture B inserted" 1 "$(val "SELECT COUNT(*) AS r FROM tasks WHERE id='$B';")"
+check "fixture C inserted" 1 "$(val "SELECT COUNT(*) AS r FROM tasks WHERE id='$C';")"
+check "fixture outbox rows inserted" 2 "$(val "SELECT COUNT(*) AS r FROM sync_outbox WHERE id IN ('smk-ob-b','smk-ob-c');")"
 
 check "scheduled endpoint" 200 "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/__scheduled?cron=*%2F5+*+*+*+*")"
 
