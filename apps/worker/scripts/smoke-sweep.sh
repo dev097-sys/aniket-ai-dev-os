@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
 # Local smoke test for the recovery sweep. Needs: wrangler dev --local --port 8787 --test-scheduled
 # Plants three UUID tasks in the LOCAL D1, fires the cron handler, checks the outcome, then deletes them.
-set -u
+set -Eeuo pipefail
 BASE="${BASE:-http://localhost:8787}"
 WRANGLER_BIN="${WRANGLER_BIN:-wrangler}"
-DB=aniket_ai_os_db
+# D1 CLI expects the configured database_name, not the Worker binding name.
+DB=aniket-ai-os-db
 pass=0; fail=0
 check() {
   if [ "$2" = "$3" ]; then echo "PASS $1 ($3)"; pass=$((pass+1))
   else echo "FAIL $1 (expected $2, got ${3:-<empty>})"; fail=$((fail+1)); fi
 }
-# Always request machine-readable output: Wrangler's human table format is not stable
-# across versions and must not be parsed with grep/sed.
-sql() { "$WRANGLER_BIN" d1 execute "$DB" --local --json --command "$1" 2>&1; }
+sql() {
+  "$WRANGLER_BIN" d1 execute "$DB" --local --json --command "$1"
+}
 val() {
   local output
-  output="$(sql "$1")" || return 1
+  output="$(sql "$1")"
   printf '%s' "$output" | node -e '
     let s = "";
     process.stdin.on("data", d => s += d);
@@ -41,17 +42,16 @@ uuid() { cat /proc/sys/kernel/random/uuid; }
 
 A=$(uuid); B=$(uuid); C=$(uuid); N=$(date +%s)
 cleanup() {
-  sql "DELETE FROM sync_outbox WHERE id IN ('smk-ob-b','smk-ob-c'); DELETE FROM task_events WHERE task_id IN ('$A','$B','$C'); DELETE FROM tasks WHERE id IN ('$A','$B','$C');" > /dev/null
+  sql "DELETE FROM sync_outbox WHERE id IN ('smk-ob-b','smk-ob-c'); DELETE FROM task_events WHERE task_id IN ('$A','$B','$C'); DELETE FROM tasks WHERE id IN ('$A','$B','$C');" >/dev/null || true
 }
 trap cleanup EXIT
 
-ins() { sql "INSERT INTO tasks (id,title,prompt,status,created_at,updated_at) VALUES ('$1','sweep smoke','x','QUEUED',$2,$2);" > /dev/null; }
-ob() { sql "INSERT INTO sync_outbox (id,entity_type,entity_id,operation,payload_json,status,created_at) VALUES ('$1','task','$2','DISPATCH_QUEUE',json_object('taskId','$2'),'PENDING',$3);" > /dev/null; }
+ins() { sql "INSERT INTO tasks (id,title,prompt,status,created_at,updated_at) VALUES ('$1','sweep smoke','x','QUEUED',$2,$2);" >/dev/null; }
+ob() { sql "INSERT INTO sync_outbox (id,entity_type,entity_id,operation,payload_json,status,created_at) VALUES ('$1','task','$2','DISPATCH_QUEUE',json_object('taskId','$2'),'PENDING',$3);" >/dev/null; }
 ins "$A" $((N-700))
 ins "$B" "$N"; ob smk-ob-b "$B" $((N-120))
 ins "$C" "$N"; ob smk-ob-c "$C" "$N"
 
-# Verify fixtures exist before triggering the asynchronous scheduled handler.
 check "fixture A inserted" 1 "$(val "SELECT COUNT(*) AS r FROM tasks WHERE id='$A';")"
 check "fixture B inserted" 1 "$(val "SELECT COUNT(*) AS r FROM tasks WHERE id='$B';")"
 check "fixture C inserted" 1 "$(val "SELECT COUNT(*) AS r FROM tasks WHERE id='$C';")"
