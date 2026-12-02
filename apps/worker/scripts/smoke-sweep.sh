@@ -4,15 +4,20 @@
 set -Eeuo pipefail
 BASE="${BASE:-http://localhost:8787}"
 WRANGLER_BIN="${WRANGLER_BIN:-wrangler}"
-# D1 CLI expects the configured database_name, not the Worker binding name.
+# D1 CLI expects database_name, and must share the exact persistence directory
+# used by wrangler dev or it will silently inspect a different local database.
 DB=aniket-ai-os-db
+PERSIST_ARGS=()
+if [[ -n "${WRANGLER_PERSIST_TO:-}" ]]; then
+  PERSIST_ARGS+=(--persist-to "$WRANGLER_PERSIST_TO")
+fi
 pass=0; fail=0
 check() {
   if [ "$2" = "$3" ]; then echo "PASS $1 ($3)"; pass=$((pass+1))
   else echo "FAIL $1 (expected $2, got ${3:-<empty>})"; fail=$((fail+1)); fi
 }
 sql() {
-  "$WRANGLER_BIN" d1 execute "$DB" --local --json --command "$1"
+  "$WRANGLER_BIN" d1 execute "$DB" --local "${PERSIST_ARGS[@]}" --json --command "$1"
 }
 val() {
   local output
