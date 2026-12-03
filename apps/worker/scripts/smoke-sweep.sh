@@ -5,6 +5,10 @@ set -Eeuo pipefail
 BASE="${BASE:-http://localhost:8787}"
 WRANGLER_BIN="${WRANGLER_BIN:-wrangler}"
 DB=aniket-ai-os-db
+if [[ -f .dev.vars ]] && grep -q '^GEMINI_API_KEY=' .dev.vars; then
+  echo "ERROR: refusing to run the recovery-sweep smoke test with a Gemini key; this test must never make a live model request."
+  exit 2
+fi
 PERSIST_ARGS=()
 if [[ -n "${WRANGLER_PERSIST_TO:-}" ]]; then
   PERSIST_ARGS+=(--persist-to "$WRANGLER_PERSIST_TO")
