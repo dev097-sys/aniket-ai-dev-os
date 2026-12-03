@@ -69,9 +69,8 @@ export function createGeminiProvider({ apiKey, fetchImpl = fetch } = {}) {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), request.timeoutMs);
 
-      let response;
       try {
-        response = await fetchImpl(GEMINI_INTERACTIONS_URL, {
+        const response = await fetchImpl(GEMINI_INTERACTIONS_URL, {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -88,7 +87,62 @@ export function createGeminiProvider({ apiKey, fetchImpl = fetch } = {}) {
           }),
           signal: controller.signal,
         });
+
+        if (!response || typeof response.ok !== "boolean") {
+          throw new ProviderError("INVALID_RESPONSE", "Gemini returned an invalid HTTP response");
+        }
+
+        if (!response.ok) {
+          let providerMessage = "";
+          try {
+            const errorBody = await response.json();
+            providerMessage = typeof errorBody?.error?.message === "string" ? errorBody.error.message : "";
+            if (typeof errorBody?.error?.status === "string") {
+              providerMessage += " " + errorBody.error.status;
+            }
+          } catch {
+            // Do not include raw provider bodies in errors or logs.
+          }
+          throw classifyHttpError(response.status, providerMessage);
+        }
+
+        let payload;
+        try {
+          const declaredLength = Number(response.headers?.get?.("content-length"));
+          if (Number.isFinite(declaredLength) && declaredLength > MAX_RESPONSE_BYTES) {
+            throw new ProviderError("INVALID_RESPONSE", "Gemini response exceeds the size limit");
+          }
+          const raw = await response.text();
+          if (raw.length > MAX_RESPONSE_BYTES) {
+            throw new ProviderError("INVALID_RESPONSE", "Gemini response exceeds the size limit");
+          }
+          payload = JSON.parse(raw);
+        } catch (error) {
+          if (error instanceof ProviderError) throw error;
+          throw new ProviderError("INVALID_RESPONSE", "Gemini returned malformed JSON", { cause: error });
+        }
+
+        if (payload.status !== "completed") {
+          throw new ProviderError("INVALID_RESPONSE", "Gemini did not complete the interaction");
+        }
+        if (payload.model && payload.model !== GEMINI_MODEL_ID) {
+          throw new ProviderError("INVALID_RESPONSE", "Gemini returned an unexpected model");
+        }
+
+        const text = collectOutputText(payload);
+        if (!text.trim()) {
+          throw new ProviderError("INVALID_RESPONSE", "Gemini returned no text output");
+        }
+
+        const usage = mapUsage(payload.usage);
+        return {
+          providerId: "google-gemini",
+          modelId: GEMINI_MODEL_ID,
+          text,
+          ...(usage ? { usage } : {}),
+        };
       } catch (error) {
+        if (error instanceof ProviderError) throw error;
         if (controller.signal.aborted || (error && error.name === "AbortError")) {
           throw new ProviderError("TIMEOUT", "Gemini request timed out", { retryable: true });
         }
@@ -99,59 +153,6 @@ export function createGeminiProvider({ apiKey, fetchImpl = fetch } = {}) {
       } finally {
         clearTimeout(timeout);
       }
-
-      if (!response || typeof response.ok !== "boolean") {
-        throw new ProviderError("INVALID_RESPONSE", "Gemini returned an invalid HTTP response");
-      }
-
-      if (!response.ok) {
-        let providerMessage = "";
-        try {
-          const errorBody = await response.json();
-          providerMessage = typeof errorBody?.error?.message === "string" ? errorBody.error.message : "";
-          if (typeof errorBody?.error?.status === "string") {
-            providerMessage += " " + errorBody.error.status;
-          }
-        } catch {
-          // Do not include raw provider bodies in errors or logs.
-        }
-        throw classifyHttpError(response.status, providerMessage);
-      }
-
-      let payload;
-      try {
-        const declaredLength = Number(response.headers?.get?.("content-length"));
-        if (Number.isFinite(declaredLength) && declaredLength > MAX_RESPONSE_BYTES) {
-          throw new ProviderError("INVALID_RESPONSE", "Gemini response exceeds the size limit");
-        }
-        const raw = await response.text();
-        if (raw.length > MAX_RESPONSE_BYTES) {
-          throw new ProviderError("INVALID_RESPONSE", "Gemini response exceeds the size limit");
-        }
-        payload = JSON.parse(raw);
-      } catch (error) {
-        if (error instanceof ProviderError) throw error;
-        throw new ProviderError("INVALID_RESPONSE", "Gemini returned malformed JSON", { cause: error });
-      }
-
-      if (payload.status !== "completed") {
-        throw new ProviderError("INVALID_RESPONSE", "Gemini did not complete the interaction");
-      }
-      if (payload.model && payload.model !== GEMINI_MODEL_ID) {
-        throw new ProviderError("INVALID_RESPONSE", "Gemini returned an unexpected model");
-      }
-
-      const text = collectOutputText(payload);
-      if (!text.trim()) {
-        throw new ProviderError("INVALID_RESPONSE", "Gemini returned no text output");
-      }
-
-      return {
-        providerId: "google-gemini",
-        modelId: GEMINI_MODEL_ID,
-        text,
-        ...(mapUsage(payload.usage) ? { usage: mapUsage(payload.usage) } : {}),
-      };
     },
   });
 }
