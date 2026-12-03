@@ -122,6 +122,9 @@ export function createGeminiProvider({ apiKey, fetchImpl = fetch } = {}) {
           throw new ProviderError("INVALID_RESPONSE", "Gemini returned malformed JSON", { cause: error });
         }
 
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          throw new ProviderError("INVALID_RESPONSE", "Gemini returned a non-object response");
+        }
         if (payload.status !== "completed") {
           throw new ProviderError("INVALID_RESPONSE", "Gemini did not complete the interaction");
         }
