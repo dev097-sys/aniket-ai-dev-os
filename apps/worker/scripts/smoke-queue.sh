@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Local smoke test for the queue consumer (create, deliver, claim, complete). Needs: npx wrangler dev --local --port 8787
-# Reads the password from .dev.vars and never prints it or the session token.
+# Local queue smoke test. It deliberately runs WITHOUT a Gemini key; provider success is covered by fake-provider unit tests.
+# Needs: npx wrangler dev --local --port 8787. Reads the password from .dev.vars and never prints it.
 set -u
 BASE="${BASE:-http://localhost:8787}"
+if grep -q '^GEMINI_API_KEY=' .dev.vars 2>/dev/null; then
+  echo "ERROR: refusing to run the queue smoke test with a Gemini key; this test must never make a live model request."
+  exit 2
+fi
 PW="$(grep '^APP_PASSWORD=' .dev.vars | cut -d= -f2-)"
 JAR="$(mktemp)"; BODY="$(mktemp)"
 trap 'rm -f "$JAR" "$BODY"' EXIT
@@ -33,12 +37,13 @@ grep -q "$ID" "$BODY" && { echo "PASS list contains task"; pass=$((pass+1)); } |
 st=""
 for i in $(seq 1 25); do
   curl -s -o "$BODY" $A "$BASE/api/tasks/$ID"
-  if grep -q '"COMPLETED"' "$BODY"; then st=COMPLETED; break; fi
+  if grep -q '"FAILED"' "$BODY"; then st=FAILED; break; fi
   sleep 1
 done
-check "consumer completed task (polled up to 25s)" COMPLETED "${st:-not_completed}"
+check "consumer safely fails closed without Gemini secret (polled up to 25s)" FAILED "${st:-not_failed}"
+grep -q '"error_code":"AUTHENTICATION"' "$BODY" && { echo "PASS missing-key error is classified"; pass=$((pass+1)); } || { echo "FAIL missing-key error classification absent"; fail=$((fail+1)); }
 grep -q '"claimed"' "$BODY" && { echo "PASS claimed event"; pass=$((pass+1)); } || { echo "FAIL no claimed event"; fail=$((fail+1)); }
-grep -q '"completed"' "$BODY" && { echo "PASS completed event"; pass=$((pass+1)); } || { echo "FAIL no completed event"; fail=$((fail+1)); }
+grep -q '"failed"' "$BODY" && { echo "PASS failed event"; pass=$((pass+1)); } || { echo "FAIL no failed event"; fail=$((fail+1)); }
 
 check "empty title" 400 "$(code $A -X POST -H "$OR" -H "$JSON" -d '{"title":"  ","prompt":"p"}' "$BASE/api/tasks")"
 check "status field rejected" 400 "$(code $A -X POST -H "$OR" -H "$JSON" -d '{"title":"t","prompt":"p","status":"COMPLETED"}' "$BASE/api/tasks")"
