@@ -1,11 +1,13 @@
-// Queue consumer: idempotent task claiming + deterministic no-AI worker.
-// Status names come ONLY from TASK_STATUSES in tasks.js.
+// Queue consumer: idempotent task claiming + server-side model execution.
 import { TASK_STATUSES } from "./tasks.js";
+import { invokeProvider, ProviderError } from "./provider-contract.mjs";
+import { createGeminiProvider } from "./gemini-provider.mjs";
 
 const MAX_ATTEMPTS = 5; // after this, the task FAILEDs for good
 const LEASE_SECONDS = 300; // 5-minute claim lease
+const MODEL_TIMEOUT_MS = 60_000;
+const MAX_OUTPUT_TOKENS = 1024;
 
-// Validate against the shared list: never spell a status differently.
 function st(name) {
   const i = TASK_STATUSES.indexOf(name);
   if (i < 0) throw new Error("unknown status: " + name);
@@ -16,8 +18,6 @@ function nowSec() {
   return Math.floor(Date.now() / 1000);
 }
 
-// Claim atomically: only QUEUED/RETRY_PENDING, or RUNNING with an expired
-// lease, may transition to RUNNING. Returns true when THIS caller won.
 async function claimTask(db, taskId) {
   const now = nowSec();
   const res = await db
@@ -29,15 +29,8 @@ async function claimTask(db, taskId) {
        )`
     )
     .bind(
-      st("RUNNING"),
-      now,
-      now + LEASE_SECONDS,
-      now,
-      taskId,
-      st("QUEUED"),
-      st("RETRY_PENDING"),
-      st("RUNNING"),
-      now
+      st("RUNNING"), now, now + LEASE_SECONDS, now, taskId,
+      st("QUEUED"), st("RETRY_PENDING"), st("RUNNING"), now
     )
     .run();
   return res.meta.changes === 1;
@@ -52,31 +45,56 @@ async function addEvent(db, taskId, eventType, details = {}) {
     .run();
 }
 
-// Deterministic worker: no model call, always succeeds.
-async function runTask(db, taskId) {
+async function runTask(db, taskId, provider) {
+  const task = await db
+    .prepare("SELECT agent_type, prompt FROM tasks WHERE id = ?")
+    .bind(taskId)
+    .first();
+  if (!task) throw new ProviderError("INVALID_REQUEST", "Task record is unavailable");
+
+  const result = await invokeProvider(provider, {
+    taskType: task.agent_type,
+    prompt: task.prompt,
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
+    timeoutMs: MODEL_TIMEOUT_MS,
+  });
+
   const now = nowSec();
   await db.batch([
     db
       .prepare(
-        `UPDATE tasks SET status = ?, completed_at = ?, lease_until = NULL,
-           output_text = ?, updated_at = ? WHERE id = ?`
+        `UPDATE tasks SET status = ?, model_provider = ?, model_name = ?, output_text = ?,
+           error_code = NULL, error_message = NULL, completed_at = ?, lease_until = NULL,
+           updated_at = ? WHERE id = ? AND status = ?`
       )
-      .bind(st("COMPLETED"), now, "Task reached the background worker successfully.", now, taskId),
+      .bind(
+        st("COMPLETED"), result.providerId, result.modelId, result.text,
+        now, now, taskId, st("RUNNING")
+      ),
     db
       .prepare(
         "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) VALUES (?, ?, ?, ?, ?)"
       )
-      .bind(crypto.randomUUID(), taskId, "completed", "{}", now),
+      .bind(
+        crypto.randomUUID(), taskId, "completed",
+        JSON.stringify({
+          providerId: result.providerId,
+          modelId: result.modelId,
+          ...(result.usage ? { usage: result.usage } : {}),
+        }),
+        now
+      ),
   ]);
 }
 
-// Move to FAILED permanently once the attempt limit is spent.
-async function failTask(db, taskId, reason) {
+async function failTask(db, taskId, reason, message = "Task could not be completed") {
   const now = nowSec();
   await db.batch([
     db
-      .prepare("UPDATE tasks SET status = ?, error_code = ?, lease_until = NULL, updated_at = ? WHERE id = ?")
-      .bind(st("FAILED"), reason, now, taskId),
+      .prepare(
+        "UPDATE tasks SET status = ?, error_code = ?, error_message = ?, lease_until = NULL, updated_at = ? WHERE id = ? AND status = ?"
+      )
+      .bind(st("FAILED"), reason, message, now, taskId, st("RUNNING")),
     db
       .prepare(
         "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) VALUES (?, ?, ?, ?, ?)"
@@ -85,41 +103,72 @@ async function failTask(db, taskId, reason) {
   ]);
 }
 
-async function handleOne(msg, db) {
+async function scheduleRetry(db, taskId, reason, message, attempt) {
+  const now = nowSec();
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE tasks SET status = ?, error_code = ?, error_message = ?, lease_until = NULL, updated_at = ? WHERE id = ? AND status = ?"
+      )
+      .bind(st("RETRY_PENDING"), reason, message, now, taskId, st("RUNNING")),
+    db
+      .prepare(
+        "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) VALUES (?, ?, ?, ?, ?)"
+      )
+      .bind(
+        crypto.randomUUID(), taskId, "retry_scheduled",
+        JSON.stringify({ reason, attempt }), now
+      ),
+  ]);
+}
+
+async function handleOne(msg, db, provider) {
   const taskId = msg.body && msg.body.taskId;
   if (typeof taskId !== "string" || taskId.length !== 36) {
-    msg.ack(); // malformed message: ack so it never comes back
+    msg.ack();
     return;
   }
-  let claimed = false;
+
   try {
-    claimed = await claimTask(db, taskId);
+    const claimed = await claimTask(db, taskId);
     if (!claimed) {
-      msg.ack(); // duplicate for a running/completed task: skip safely
+      msg.ack();
       return;
     }
     const row = await db.prepare("SELECT attempt_count FROM tasks WHERE id = ?").bind(taskId).first();
     if (row && row.attempt_count > MAX_ATTEMPTS) {
-      await failTask(db, taskId, "attempt_limit_reached");
+      await failTask(db, taskId, "attempt_limit_reached", "Maximum task attempts reached");
       msg.ack();
       return;
     }
     await addEvent(db, taskId, "claimed", { attempt: row ? row.attempt_count : 1 });
-    await runTask(db, taskId);
-    msg.ack(); // ack only after state is persisted
+    await runTask(db, taskId, provider);
+    msg.ack();
   } catch (err) {
-    // Release the lease so a healthy consumer can retry the task.
-    const now = nowSec();
-    await db
-      .prepare("UPDATE tasks SET status = ?, lease_until = NULL, updated_at = ? WHERE id = ? AND status = ?")
-      .bind(st("RETRY_PENDING"), now, taskId, st("RUNNING"))
-      .run();
+    if (err instanceof ProviderError && !err.retryable) {
+      await failTask(db, taskId, err.category, err.message);
+      msg.ack();
+      return;
+    }
+
+    const attemptRow = await db
+      .prepare("SELECT attempt_count FROM tasks WHERE id = ?")
+      .bind(taskId)
+      .first();
+    const reason = err instanceof ProviderError ? err.category : "WORKER_ERROR";
+    const safeMessage = err instanceof ProviderError
+      ? err.message
+      : "Task processing failed unexpectedly";
+    await scheduleRetry(db, taskId, reason, safeMessage, attemptRow?.attempt_count ?? 1);
     console.error("queue error:", err && err.name);
     msg.retry();
   }
 }
 
-export async function handleTaskQueue(batch, env) {
+export async function handleTaskQueue(batch, env, options = {}) {
   const db = env.aniket_ai_os_db;
-  await Promise.all(batch.messages.map((m) => handleOne(m, db)));
+  // Production uses only the server-side Worker secret. This optional provider
+  // argument exists for unit tests; there is no runtime fake-provider mode.
+  const provider = options.provider ?? createGeminiProvider({ apiKey: env.GEMINI_API_KEY });
+  await Promise.all(batch.messages.map((message) => handleOne(message, db, provider)));
 }
