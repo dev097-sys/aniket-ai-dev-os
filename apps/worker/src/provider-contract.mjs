@@ -80,7 +80,7 @@ export function validateProviderResult(result) {
   if (typeof result.modelId !== "string" || !result.modelId.trim() || result.modelId.length > 100) {
     throw new ProviderError("INVALID_RESPONSE", "Provider result has an invalid modelId");
   }
-  if (typeof result.text !== "string" || result.text.length > MAX_OUTPUT_CHARS) {
+  if (typeof result.text !== "string" || result.text.trim().length === 0 || result.text.length > MAX_OUTPUT_CHARS) {
     throw new ProviderError("INVALID_RESPONSE", "Provider result text is missing or exceeds the output limit");
   }
   if (result.usage !== undefined) {
