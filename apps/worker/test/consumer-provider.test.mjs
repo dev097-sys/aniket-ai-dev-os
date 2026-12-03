@@ -67,8 +67,11 @@ class FakeStatement {
 
     if (this.sql.startsWith("INSERT INTO task_events")) {
       const [id, task_id, event_type, details_json, created_at] = this.values;
-      this.db.events.push({ id, task_id, event_type, details: JSON.parse(details_json), created_at });
-      return { meta: { changes: 1 } };
+      const shouldInsert = !this.sql.includes("WHERE changes() = 1") || this.db.lastChanges === 1;
+      if (shouldInsert) {
+        this.db.events.push({ id, task_id, event_type, details: JSON.parse(details_json), created_at });
+      }
+      return { meta: { changes: shouldInsert ? 1 : 0 } };
     }
 
     if (this.sql.includes("model_provider = ?")) {
@@ -115,6 +118,7 @@ class FakeD1 {
   constructor(task) {
     this.task = task;
     this.events = [];
+    this.lastChanges = 0;
   }
 
   prepare(sql) {
@@ -123,7 +127,11 @@ class FakeD1 {
 
   async batch(statements) {
     const results = [];
-    for (const statement of statements) results.push(await statement.run());
+    for (const statement of statements) {
+      const result = await statement.run();
+      results.push(result);
+      this.lastChanges = result.meta?.changes ?? 0;
+    }
     return results;
   }
 }
@@ -234,4 +242,63 @@ test("missing Gemini secret fails closed without making a provider request", asy
   assert.equal(task.error_message, "Gemini API key is not configured");
   assert.equal(msg.acknowledged, true);
   assert.equal(msg.retried, false);
+});
+
+
+test("completion event is omitted when the task transition is rejected", async () => {
+  const task = createTask();
+  const db = new FakeD1(task);
+  const msg = message();
+  const provider = {
+    async generate() {
+      task.status = "CANCELLED";
+      return {
+        providerId: "fake-provider",
+        modelId: "fake-model-v1",
+        text: "Synthetic completion output.",
+      };
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.equal(task.status, "CANCELLED");
+  assert.equal(db.events.some((event) => event.event_type === "completed"), false);
+  assert.equal(msg.acknowledged, true);
+});
+
+test("failure event is omitted when the task transition is rejected", async () => {
+  const task = createTask();
+  const db = new FakeD1(task);
+  const msg = message();
+  const provider = {
+    async generate() {
+      task.status = "CANCELLED";
+      throw new ProviderError("QUOTA_EXHAUSTED", "Synthetic quota failure");
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.equal(task.status, "CANCELLED");
+  assert.equal(db.events.some((event) => event.event_type === "failed"), false);
+  assert.equal(msg.acknowledged, true);
+});
+
+test("retry event is omitted when the task transition is rejected", async () => {
+  const task = createTask();
+  const db = new FakeD1(task);
+  const msg = message();
+  const provider = {
+    async generate() {
+      task.status = "CANCELLED";
+      throw new ProviderError("RATE_LIMIT", "Synthetic rate limit", { retryable: true });
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.equal(task.status, "CANCELLED");
+  assert.equal(db.events.some((event) => event.event_type === "retry_scheduled"), false);
+  assert.equal(msg.retried, true);
 });
