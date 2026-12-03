@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Local smoke test for the recovery sweep. Needs: wrangler dev --local --port 8787 --test-scheduled
-# Plants three UUID tasks in the LOCAL D1, fires the cron handler, checks the outcome, then deletes them.
+# Local recovery-sweep smoke test. It runs without a Gemini key and verifies re-dispatch + fail-closed consumption.
+# Needs: wrangler dev --local --port 8787 --test-scheduled. Plants three UUID tasks in LOCAL D1 and cleans them up.
 set -Eeuo pipefail
 BASE="${BASE:-http://localhost:8787}"
 WRANGLER_BIN="${WRANGLER_BIN:-wrangler}"
-# D1 CLI expects database_name, and must share the exact persistence directory
-# used by wrangler dev or it will silently inspect a different local database.
 DB=aniket-ai-os-db
 PERSIST_ARGS=()
 if [[ -n "${WRANGLER_PERSIST_TO:-}" ]]; then
@@ -51,7 +49,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-ins() { sql "INSERT INTO tasks (id,title,prompt,status,created_at,updated_at) VALUES ('$1','sweep smoke','x','QUEUED',$2,$2);" >/dev/null; }
+ins() { sql "INSERT INTO tasks (id,title,prompt,status,created_at,updated_at) VALUES ('$1','sweep smoke','synthetic smoke prompt','QUEUED',$2,$2);" >/dev/null; }
 ob() { sql "INSERT INTO sync_outbox (id,entity_type,entity_id,operation,payload_json,status,created_at) VALUES ('$1','task','$2','DISPATCH_QUEUE',json_object('taskId','$2'),'PENDING',$3);" >/dev/null; }
 ins "$A" $((N-700))
 ins "$B" "$N"; ob smk-ob-b "$B" $((N-120))
@@ -68,11 +66,17 @@ sa=""; sb=""
 for i in $(seq 1 15); do
   sa=$(val "SELECT status AS r FROM tasks WHERE id='$A';")
   sb=$(val "SELECT status AS r FROM tasks WHERE id='$B';")
-  [ "$sa" = COMPLETED ] && [ "$sb" = COMPLETED ] && break
+  [ "$sa" = FAILED ] && [ "$sb" = FAILED ] && break
   sleep 2
 done
-check "A (stuck QUEUED 700 s) completed" COMPLETED "$sa"
-check "B (PENDING outbox 120 s) completed" COMPLETED "$sb"
+check "A (stuck QUEUED 700 s) re-dispatched and failed closed" FAILED "$sa"
+check "B (PENDING outbox 120 s) re-dispatched and failed closed" FAILED "$sb"
+check "A missing-key failure classified" AUTHENTICATION "$(val "SELECT error_code AS r FROM tasks WHERE id='$A';")"
+check "B missing-key failure classified" AUTHENTICATION "$(val "SELECT error_code AS r FROM tasks WHERE id='$B';")"
+check "A claimed event recorded" 1 "$(val "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$A' AND event_type='claimed';")"
+check "B claimed event recorded" 1 "$(val "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$B' AND event_type='claimed';")"
+check "A failed event recorded" 1 "$(val "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$A' AND event_type='failed';")"
+check "B failed event recorded" 1 "$(val "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$B' AND event_type='failed';")"
 check "B outbox marked SENT" SENT "$(val "SELECT status AS r FROM sync_outbox WHERE id='smk-ob-b';")"
 check "C (fresh outbox) left PENDING" PENDING "$(val "SELECT status AS r FROM sync_outbox WHERE id='smk-ob-c';")"
 check "C (fresh task) still QUEUED" QUEUED "$(val "SELECT status AS r FROM tasks WHERE id='$C';")"
