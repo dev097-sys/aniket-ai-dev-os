@@ -73,6 +73,13 @@ test("rejects malformed usage metadata", () => {
   );
 });
 
+test("rejects empty provider output", () => {
+  assert.throws(
+    () => validateProviderResult({ ...validResult, text: "   " }),
+    (error) => error.category === "INVALID_RESPONSE",
+  );
+});
+
 test("rejects output beyond the result limit", () => {
   assert.throws(
     () => validateProviderResult({ ...validResult, text: "x".repeat(50001) }),
