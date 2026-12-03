@@ -37,6 +37,10 @@ jobs:
           npm install --global wrangler@4.169.1
           wrangler --version
 
+      - name: Run provider contract unit tests
+        working-directory: apps/worker
+        run: npm test
+
       - name: Run isolated local smoke suite
         run: bash apps/worker/scripts/ci-smoke.sh
         env:
