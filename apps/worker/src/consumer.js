@@ -73,7 +73,7 @@ async function runTask(db, taskId, provider) {
       ),
     db
       .prepare(
-        "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) VALUES (?, ?, ?, ?, ?)"
+        "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) SELECT ?, ?, ?, ?, ? WHERE changes() = 1"
       )
       .bind(
         crypto.randomUUID(), taskId, "completed",
@@ -97,7 +97,7 @@ async function failTask(db, taskId, reason, message = "Task could not be complet
       .bind(st("FAILED"), reason, message, now, taskId, st("RUNNING")),
     db
       .prepare(
-        "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) VALUES (?, ?, ?, ?, ?)"
+        "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) SELECT ?, ?, ?, ?, ? WHERE changes() = 1"
       )
       .bind(crypto.randomUUID(), taskId, "failed", JSON.stringify({ reason }), now),
   ]);
@@ -113,7 +113,7 @@ async function scheduleRetry(db, taskId, reason, message, attempt) {
       .bind(st("RETRY_PENDING"), reason, message, now, taskId, st("RUNNING")),
     db
       .prepare(
-        "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) VALUES (?, ?, ?, ?, ?)"
+        "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) SELECT ?, ?, ?, ?, ? WHERE changes() = 1"
       )
       .bind(
         crypto.randomUUID(), taskId, "retry_scheduled",
