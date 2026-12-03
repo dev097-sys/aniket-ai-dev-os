@@ -188,6 +188,12 @@ test("rejects malformed, oversized, and unexpected-model responses", async () =>
       status: 200,
       headers: { "content-length": "300000" },
     }),
+    async () => new Response("x".repeat(256_001), { status: 200 }),
+    async () => jsonResponse("bare-string"),
+    async () => jsonResponse(["array-response"]),
+    async () => jsonResponse(successPayload({
+      usage: { total_input_tokens: -1, total_output_tokens: 2.5 },
+    })),
     async () => jsonResponse(successPayload({ model: "unexpected-model" })),
   ];
   for (const fetchImpl of cases) {
