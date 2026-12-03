@@ -1,0 +1,237 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleTaskQueue } from "../src/consumer.js";
+import { ProviderError } from "../src/provider-contract.mjs";
+
+const TASK_ID = "11111111-1111-4111-8111-111111111111";
+
+function createTask() {
+  return {
+    id: TASK_ID,
+    status: "QUEUED",
+    agent_type: "general",
+    prompt: "Explain why queues are useful. Synthetic test only.",
+    attempt_count: 0,
+    lease_until: null,
+    model_provider: null,
+    model_name: null,
+    output_text: null,
+    error_code: null,
+    error_message: null,
+  };
+}
+
+class FakeStatement {
+  constructor(db, sql) {
+    this.db = db;
+    this.sql = sql;
+    this.values = [];
+  }
+
+  bind(...values) {
+    this.values = values;
+    return this;
+  }
+
+  async first() {
+    if (this.sql.includes("SELECT attempt_count FROM tasks")) {
+      return this.db.task ? { attempt_count: this.db.task.attempt_count } : null;
+    }
+    if (this.sql.includes("SELECT agent_type, prompt FROM tasks")) {
+      if (!this.db.task) return null;
+      return {
+        agent_type: this.db.task.agent_type,
+        prompt: this.db.task.prompt,
+      };
+    }
+    throw new Error("Unexpected first() query in fake D1");
+  }
+
+  async run() {
+    if (this.sql.includes("attempt_count = attempt_count + 1")) {
+      const task = this.db.task;
+      const [status, startedAt, leaseUntil, updatedAt, taskId] = this.values;
+      const eligible = task && task.id === taskId && (
+        task.status === "QUEUED" ||
+        task.status === "RETRY_PENDING" ||
+        (task.status === "RUNNING" && (task.lease_until === null || task.lease_until < updatedAt))
+      );
+      if (!eligible) return { meta: { changes: 0 } };
+      task.status = status;
+      task.attempt_count += 1;
+      task.started_at ??= startedAt;
+      task.lease_until = leaseUntil;
+      task.updated_at = updatedAt;
+      return { meta: { changes: 1 } };
+    }
+
+    if (this.sql.startsWith("INSERT INTO task_events")) {
+      const [id, task_id, event_type, details_json, created_at] = this.values;
+      this.db.events.push({ id, task_id, event_type, details: JSON.parse(details_json), created_at });
+      return { meta: { changes: 1 } };
+    }
+
+    if (this.sql.includes("model_provider = ?")) {
+      const [status, provider, model, output, completedAt, updatedAt, taskId, expectedStatus] = this.values;
+      const task = this.db.task;
+      if (!task || task.id !== taskId || task.status !== expectedStatus) {
+        return { meta: { changes: 0 } };
+      }
+      Object.assign(task, {
+        status,
+        model_provider: provider,
+        model_name: model,
+        output_text: output,
+        error_code: null,
+        error_message: null,
+        completed_at: completedAt,
+        lease_until: null,
+        updated_at: updatedAt,
+      });
+      return { meta: { changes: 1 } };
+    }
+
+    if (this.sql.includes("error_code = ?, error_message = ?")) {
+      const [status, errorCode, errorMessage, updatedAt, taskId, expectedStatus] = this.values;
+      const task = this.db.task;
+      if (!task || task.id !== taskId || task.status !== expectedStatus) {
+        return { meta: { changes: 0 } };
+      }
+      Object.assign(task, {
+        status,
+        error_code: errorCode,
+        error_message: errorMessage,
+        lease_until: null,
+        updated_at: updatedAt,
+      });
+      return { meta: { changes: 1 } };
+    }
+
+    throw new Error("Unexpected run() query in fake D1");
+  }
+}
+
+class FakeD1 {
+  constructor(task) {
+    this.task = task;
+    this.events = [];
+  }
+
+  prepare(sql) {
+    return new FakeStatement(this, sql);
+  }
+
+  async batch(statements) {
+    const results = [];
+    for (const statement of statements) results.push(await statement.run());
+    return results;
+  }
+}
+
+function message() {
+  return {
+    body: { taskId: TASK_ID },
+    acknowledged: false,
+    retried: false,
+    ack() { this.acknowledged = true; },
+    retry() { this.retried = true; },
+  };
+}
+
+test("queue consumer invokes an injected provider and persists output + metadata", async () => {
+  const task = createTask();
+  const db = new FakeD1(task);
+  const msg = message();
+  let capturedRequest;
+
+  const provider = {
+    async generate(request) {
+      capturedRequest = request;
+      return {
+        providerId: "fake-provider",
+        modelId: "fake-model-v1",
+        text: "A queue holds work until a worker can process it.",
+        usage: { inputTokens: 20, outputTokens: 12 },
+      };
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.deepEqual(capturedRequest, {
+    taskType: "general",
+    prompt: task.prompt,
+    maxOutputTokens: 1024,
+    timeoutMs: 60000,
+  });
+  assert.equal(task.status, "COMPLETED");
+  assert.equal(task.model_provider, "fake-provider");
+  assert.equal(task.model_name, "fake-model-v1");
+  assert.equal(task.output_text, "A queue holds work until a worker can process it.");
+  assert.equal(task.error_code, null);
+  assert.equal(task.error_message, null);
+  assert.equal(msg.acknowledged, true);
+  assert.equal(msg.retried, false);
+  const completed = db.events.find((event) => event.event_type === "completed");
+  assert.deepEqual(completed.details, {
+    providerId: "fake-provider",
+    modelId: "fake-model-v1",
+    usage: { inputTokens: 20, outputTokens: 12 },
+  });
+});
+
+test("non-retryable provider errors fail once and acknowledge the message", async () => {
+  const task = createTask();
+  const db = new FakeD1(task);
+  const msg = message();
+  const provider = {
+    async generate() {
+      throw new ProviderError("QUOTA_EXHAUSTED", "Gemini free-tier quota is exhausted");
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.equal(task.status, "FAILED");
+  assert.equal(task.error_code, "QUOTA_EXHAUSTED");
+  assert.equal(task.error_message, "Gemini free-tier quota is exhausted");
+  assert.equal(msg.acknowledged, true);
+  assert.equal(msg.retried, false);
+  assert.ok(db.events.some((event) => event.event_type === "failed"));
+});
+
+test("retryable provider errors release the lease and request queue retry", async () => {
+  const task = createTask();
+  const db = new FakeD1(task);
+  const msg = message();
+  const provider = {
+    async generate() {
+      throw new ProviderError("RATE_LIMIT", "Gemini rate limit reached", { retryable: true });
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.equal(task.status, "RETRY_PENDING");
+  assert.equal(task.error_code, "RATE_LIMIT");
+  assert.equal(task.error_message, "Gemini rate limit reached");
+  assert.equal(task.lease_until, null);
+  assert.equal(msg.acknowledged, false);
+  assert.equal(msg.retried, true);
+  const retry = db.events.find((event) => event.event_type === "retry_scheduled");
+  assert.deepEqual(retry.details, { reason: "RATE_LIMIT", attempt: 1 });
+});
+
+test("missing Gemini secret fails closed without making a provider request", async () => {
+  const task = createTask();
+  const db = new FakeD1(task);
+  const msg = message();
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db });
+
+  assert.equal(task.status, "FAILED");
+  assert.equal(task.error_code, "AUTHENTICATION");
+  assert.equal(task.error_message, "Gemini API key is not configured");
+  assert.equal(msg.acknowledged, true);
+  assert.equal(msg.retried, false);
+});
