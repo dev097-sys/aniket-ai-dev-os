@@ -7,5 +7,5 @@
     "test": "node --test test/*.test.mjs"
   },
   "keywords": [],
-  "type": "commonjs"
+  "type": "module"
 }
