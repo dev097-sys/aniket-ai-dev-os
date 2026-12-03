@@ -191,9 +191,6 @@ test("rejects malformed, oversized, and unexpected-model responses", async () =>
     async () => new Response("x".repeat(256_001), { status: 200 }),
     async () => jsonResponse("bare-string"),
     async () => jsonResponse(["array-response"]),
-    async () => jsonResponse(successPayload({
-      usage: { total_input_tokens: -1, total_output_tokens: 2.5 },
-    })),
     async () => jsonResponse(successPayload({ model: "unexpected-model" })),
   ];
   for (const fetchImpl of cases) {
@@ -203,6 +200,19 @@ test("rejects malformed, oversized, and unexpected-model responses", async () =>
       (error) => error.category === "INVALID_RESPONSE"
     );
   }
+});
+
+test("omits invalid token usage metadata while preserving valid model text", async () => {
+  const provider = createGeminiProvider({
+    apiKey: "test-secret",
+    fetchImpl: async () => jsonResponse(successPayload({
+      usage: { total_input_tokens: -1, total_output_tokens: 2.5 },
+    })),
+  });
+
+  const result = await invokeProvider(provider, request);
+  assert.equal(result.text, "READY");
+  assert.equal("usage" in result, false);
 });
 
 test("provider contract rejects credential fields before adapter invocation", async () => {
