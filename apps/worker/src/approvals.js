@@ -5,6 +5,11 @@ import {
   validateActionProposal,
   containsSecretLikeText,
 } from "./permissions.js";
+import {
+  createApprovalCheckpoint,
+  markApprovalDecision,
+  parseWorkflowCheckpoint,
+} from "./workflow.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY_BYTES = 12 * 1024;
@@ -108,7 +113,7 @@ async function createApproval(request, db) {
   return json({ error: result.reason || "invalid_request" }, 400);
 }
 
-async function decideApproval(request, id, db) {
+async function decideApproval(request, id, env, db) {
   if (!UUID_RE.test(id)) return json({ error: "not_found" }, 404);
   const body = await readJsonBody(request, MAX_BODY_BYTES);
   if (body.error === "too_large") return json({ error: "payload_too_large" }, 413);
@@ -129,11 +134,16 @@ async function decideApproval(request, id, db) {
 
   const now = Math.floor(Date.now() / 1000);
   const current = await db.prepare(
-    "SELECT id, task_id, status, expires_at, action_type FROM approvals WHERE id = ?"
+    "SELECT a.id, a.task_id, a.status, a.expires_at, a.action_type, a.payload_json, " +
+    "t.status AS task_status, t.checkpoint_json " +
+    "FROM approvals a JOIN tasks t ON t.id = a.task_id WHERE a.id = ?"
   ).bind(id).first();
   if (!current) return json({ error: "not_found" }, 404);
   if (current.status !== "PENDING") {
     return json({ error: "approval_not_pending", status: current.status }, 409);
+  }
+  if (current.task_status !== "WAITING_FOR_APPROVAL") {
+    return json({ error: "task_not_waiting_for_approval", status: current.task_status }, 409);
   }
   if (current.expires_at <= now) {
     await db.prepare(
@@ -142,27 +152,104 @@ async function decideApproval(request, id, db) {
     return json({ error: "approval_expired", status: "EXPIRED" }, 409);
   }
 
+  let checkpoint;
+  if (current.checkpoint_json) {
+    const parsed = parseWorkflowCheckpoint(current.checkpoint_json);
+    if (parsed.error || !parsed.value) return json({ error: "workflow_checkpoint_invalid" }, 409);
+    checkpoint = parsed.value;
+    if (checkpoint.approval_id !== id ||
+        checkpoint.action.action_type !== current.action_type ||
+        checkpoint.state !== "WAITING_FOR_APPROVAL") {
+      return json({ error: "workflow_checkpoint_mismatch" }, 409);
+    }
+  } else {
+    // Compatibility for approval records created before M9 added checkpoints.
+    const payload = parsePayload(current.payload_json);
+    checkpoint = createApprovalCheckpoint({
+      approvalId: id,
+      actionType: current.action_type,
+      category: typeof payload.category === "string" ? payload.category : "UNKNOWN",
+      summary: typeof payload.summary === "string" ? payload.summary : "Owner approval request",
+      requestedBy: typeof payload.requested_by === "string" ? payload.requested_by : "agent",
+      input: payload.input && typeof payload.input === "object" && !Array.isArray(payload.input) ? payload.input : {},
+      requestedAt: current.requested_at ?? now,
+      expiresAt: current.expires_at,
+    });
+  }
+
   const newStatus = decision === "APPROVE" ? "APPROVED" : "REJECTED";
-  const results = await db.batch([
+  const newTaskStatus = decision === "APPROVE" ? "QUEUED" : "CANCELLED";
+  const decidedCheckpoint = markApprovalDecision(checkpoint, {
+    decision,
+    decidedAt: now,
+    note: note.trim().slice(0, MAX_NOTE_CHARS),
+  });
+  const checkpointJson = JSON.stringify(decidedCheckpoint);
+  const outboxId = decision === "APPROVE" ? crypto.randomUUID() : null;
+
+  const statements = [
     db.prepare(
       "UPDATE approvals SET status = ?, decided_at = ?, decision_note = ? " +
-      "WHERE id = ? AND status = 'PENDING' AND expires_at > ?"
+      "WHERE id = ? AND status = 'PENDING' AND expires_at > ? " +
+      "AND EXISTS (SELECT 1 FROM tasks WHERE id = approvals.task_id AND status = 'WAITING_FOR_APPROVAL')"
     ).bind(newStatus, now, note.trim().slice(0, MAX_NOTE_CHARS), id, now),
     db.prepare(
+      "UPDATE tasks SET status = ?, checkpoint_json = ?, lease_until = NULL, updated_at = ? " +
+      "WHERE id = ? AND status = 'WAITING_FOR_APPROVAL' " +
+      "AND EXISTS (SELECT 1 FROM approvals WHERE id = ? AND status = ? AND decided_at = ?)"
+    ).bind(newTaskStatus, checkpointJson, now, current.task_id, id, newStatus, now),
+  ];
+
+  if (decision === "APPROVE") {
+    statements.push(db.prepare(
+      "INSERT INTO sync_outbox (id, entity_type, entity_id, operation, payload_json, status, created_at) " +
+      "SELECT ?, 'task', ?, 'DISPATCH_QUEUE', ?, 'PENDING', ? WHERE changes() = 1"
+    ).bind(outboxId, current.task_id, JSON.stringify({ taskId: current.task_id }), now));
+  }
+
+  statements.push(
+    db.prepare(
       "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) " +
-      "SELECT ?, ?, ?, ?, ? WHERE changes() = 1"
+      "SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ? AND status = ?) " +
+      "AND EXISTS (SELECT 1 FROM approvals WHERE id = ? AND status = ? AND decided_at = ?)"
     ).bind(
       crypto.randomUUID(), current.task_id, "APPROVAL_" + newStatus,
       JSON.stringify({ approval_id: id, action_type: current.action_type }), now,
+      current.task_id, newTaskStatus, id, newStatus, now,
     ),
-  ]);
+    db.prepare(
+      "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) " +
+      "SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ? AND status = ?) " +
+      "AND EXISTS (SELECT 1 FROM approvals WHERE id = ? AND status = ? AND decided_at = ?)"
+    ).bind(
+      crypto.randomUUID(), current.task_id,
+      decision === "APPROVE" ? "WORKFLOW_RESUMED" : "WORKFLOW_CANCELLED",
+      JSON.stringify({ approval_id: id, checkpoint_version: 1 }), now,
+      current.task_id, newTaskStatus, id, newStatus, now,
+    ),
+  );
 
-  if (results[0]?.meta?.changes !== 1) {
+  const results = await db.batch(statements);
+  if (results[0]?.meta?.changes !== 1 || results[1]?.meta?.changes !== 1) {
     const latest = await db.prepare("SELECT status FROM approvals WHERE id = ?").bind(id).first();
     return json({
-      error: "approval_not_pending",
+      error: "approval_transition_conflict",
       status: latest?.status || "NOT_FOUND",
     }, latest ? 409 : 404);
+  }
+
+  let dispatched = false;
+  if (decision === "APPROVE" && env.aniket_ai_os_tasks) {
+    try {
+      await env.aniket_ai_os_tasks.send({ taskId: current.task_id });
+      dispatched = true;
+      await db.prepare(
+        "UPDATE sync_outbox SET status = 'SENT', synced_at = ? WHERE id = ? AND status = 'PENDING'"
+      ).bind(Math.floor(Date.now() / 1000), outboxId).run();
+    } catch (err) {
+      // The durable PENDING outbox row is retried by the existing recovery sweep.
+      console.error("approval resume dispatch failed:", err && err.name);
+    }
   }
 
   return json({
@@ -173,9 +260,10 @@ async function decideApproval(request, id, db) {
       status: newStatus,
       decided_at: now,
     },
+    task_status: newTaskStatus,
+    dispatched,
   });
 }
-
 export async function handleApprovalsRoute(request, env, url) {
   const db = env.aniket_ai_os_db;
   const path = url.pathname;
@@ -189,7 +277,7 @@ export async function handleApprovalsRoute(request, env, url) {
   const id = path.slice("/api/approvals/".length);
   if (!id || id.includes("/")) return json({ error: "not_found" }, 404);
   if (request.method !== "POST") return methodNotAllowed("POST");
-  return decideApproval(request, id, db);
+  return decideApproval(request, id, env, db);
 }
 
 // Re-export the internal check for future server-side tool executors and tests.

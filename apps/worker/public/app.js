@@ -143,7 +143,7 @@ async function decideApproval(id, decision, approveButton, rejectButton) {
         : 'Decision not saved (HTTP ' + r.status + ').';
       return;
     }
-    $('#approval-msg').textContent = 'Decision recorded. The task remains paused until workflow-resume support is added.';
+    $('#approval-msg').textContent = 'Decision recorded. The approved task is queued for safe continuation; this worker cannot execute external actions yet.';
     await refreshApprovals();
     refresh();
   } catch (e) {
