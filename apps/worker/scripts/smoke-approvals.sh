@@ -2,18 +2,18 @@
 # Authenticated cloud approval API smoke tests against isolated local D1.
 # Uses synthetic tasks/actions only; never executes the proposed action or calls an AI provider.
 set -Eeuo pipefail
-BASE="\${BASE:-http://127.0.0.1:8787}"
-WRANGLER_BIN="\${WRANGLER_BIN:-wrangler}"
+BASE="${BASE:-http://127.0.0.1:8787}"
+WRANGLER_BIN="${WRANGLER_BIN:-wrangler}"
 DB=aniket-ai-os-db
 PERSIST_ARGS=()
-if [[ -n "\${WRANGLER_PERSIST_TO:-}" ]]; then PERSIST_ARGS+=(--persist-to "$WRANGLER_PERSIST_TO"); fi
-PW="$(sed -n 's/^APP_PASSWORD=//p' .dev.vars | head -n1 | tr -d "\\"'")"
+if [[ -n "${WRANGLER_PERSIST_TO:-}" ]]; then PERSIST_ARGS+=(--persist-to "$WRANGLER_PERSIST_TO"); fi
+PW="$(sed -n 's/^APP_PASSWORD=//p' .dev.vars | head -n1 | tr -d "\"'")"
 JAR="$(mktemp)"; BODY="$(mktemp)"
 trap 'rm -f "$JAR" "$BODY"' EXIT
 pass=0; fail=0
 check() {
   if [[ "$2" == "$3" ]]; then echo "PASS $1 ($3)"; pass=$((pass+1));
-  else echo "FAIL $1 (expected $2, got \${3:-<empty>})"; fail=$((fail+1)); fi
+  else echo "FAIL $1 (expected $2, got ${3:-<empty>})"; fail=$((fail+1)); fi
 }
 code() { curl -s -o "$BODY" -w '%{http_code}' "$@"; }
 post_proposal() {
@@ -21,10 +21,10 @@ post_proposal() {
     -H "Origin: $BASE" -H 'Content-Type: application/json' -d "$1" "$BASE/api/approvals"
 }
 sql_exec() {
-  "$WRANGLER_BIN" d1 execute "$DB" --local "\${PERSIST_ARGS[@]}" --command "$1" >/dev/null
+  "$WRANGLER_BIN" d1 execute "$DB" --local "${PERSIST_ARGS[@]}" --command "$1" >/dev/null
 }
 sql_value() {
-  "$WRANGLER_BIN" d1 execute "$DB" --local "\${PERSIST_ARGS[@]}" --json --command "$1" |
+  "$WRANGLER_BIN" d1 execute "$DB" --local "${PERSIST_ARGS[@]}" --json --command "$1" |
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);function f(v){if(Array.isArray(v)){for(const a of v){const z=f(a);if(z!==undefined)return z;}}else if(v&&typeof v==="object"){if("r" in v)return v.r;for(const a of Object.values(v)){const z=f(a);if(z!==undefined)return z;}}}const v=f(x);if(v!==undefined)process.stdout.write(String(v));}catch(e){process.exitCode=2;}});'
 }
 seed_task() {
@@ -48,6 +48,8 @@ check "security change blocked" 403 "$(post_proposal "$SECURITY_BODY")"
 grep -q '"status":"BLOCKED"' "$BODY" && { echo "PASS blocked response explicit"; pass=$((pass+1)); } || { echo "FAIL blocked response explicit"; fail=$((fail+1)); }
 FINANCE_BODY="{\"task_id\":\"$TASK1\",\"action_type\":\"enable_paid_service\",\"category\":\"FINANCIAL\",\"summary\":\"Synthetic blocked paid action.\"}"
 check "financial action blocked" 403 "$(post_proposal "$FINANCE_BODY")"
+EXTERNAL_READ_BODY="{\"task_id\":\"$TASK1\",\"action_type\":\"search_web\",\"category\":\"EXTERNAL_READ\",\"summary\":\"Synthetic external-read test.\"}"
+check "unallowlisted external read blocked" 403 "$(post_proposal "$EXTERNAL_READ_BODY")"
 check "caller cannot supply approval flag" 400 "$(post_proposal "{\"task_id\":\"$TASK1\",\"action_type\":\"send_email\",\"category\":\"EXTERNAL_WRITE\",\"summary\":\"Test\",\"approved\":true}")"
 
 check "external write creates pending approval" 201 "$(post_proposal "$BASE_PROPOSAL")"

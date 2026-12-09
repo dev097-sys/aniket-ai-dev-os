@@ -5,6 +5,7 @@ import {
   ALLOWED_EXTERNAL_READ_ACTIONS,
   approvalRecordAllowsExecution,
   validateActionProposal,
+  containsSecretLikeText,
 } from "../src/permissions.js";
 
 const taskId = "123e4567-e89b-42d3-a456-426614174000";
@@ -56,6 +57,14 @@ test("rejects malformed task identifiers, categories and oversized summaries", (
     task_id: taskId, action_type: "send_email",
     category: "EXTERNAL_WRITE", summary: "x".repeat(301),
   }).error, "invalid_summary");
+});
+
+test("rejects secret-like text from action labels and owner notes", () => {
+  assert.equal(containsSecretLikeText("password=abcdef1234567890"), true);
+  assert.equal(validateActionProposal({
+    task_id: taskId, action_type: "send_email", category: "EXTERNAL_WRITE",
+    summary: "api_key=abcdef1234567890",
+  }).error, "secret_like_text_rejected");
 });
 
 test("rejects common secret-like values from approval payloads", () => {

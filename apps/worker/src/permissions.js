@@ -35,13 +35,17 @@ const SECRET_PATTERNS = [
   /\b(?:api[_-]?key|password|passwd|access[_-]?token|refresh[_-]?token|session[_-]?cookie)\s*[:=]\s*[^\s,;]{6,}/i,
 ];
 
+export function containsSecretLikeText(value) {
+  return typeof value === "string" && SECRET_PATTERNS.some((pattern) => pattern.test(value));
+}
+
 function inspectPayload(value, depth = 0) {
   if (depth > MAX_NESTING) return "payload_too_deep";
   if (value === null || typeof value === "boolean") return null;
   if (typeof value === "number") return Number.isFinite(value) ? null : "invalid_payload_number";
   if (typeof value === "string") {
     if (value.length > 2000) return "payload_string_too_long";
-    if (SECRET_PATTERNS.some((pattern) => pattern.test(value))) return "secret_like_payload_rejected";
+    if (containsSecretLikeText(value)) return "secret_like_payload_rejected";
     return null;
   }
   if (Array.isArray(value)) {
@@ -93,6 +97,10 @@ export function validateActionProposal(data) {
     return { error: "invalid_requested_by" };
   }
 
+  if ([actionType, summary, requestedBy.trim()].some(containsSecretLikeText)) {
+    return { error: "secret_like_text_rejected" };
+  }
+
   const payload = data.payload === undefined ? {} : data.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return { error: "invalid_payload" };
@@ -135,6 +143,9 @@ export async function evaluateAction(db, proposal, now = Math.floor(Date.now() /
   const checked = validateActionProposal(proposal);
   if (checked.error) return { allowed: false, status: "INVALID", reason: checked.error };
   const action = checked.value;
+  const task = await db.prepare("SELECT id, status FROM tasks WHERE id = ?")
+    .bind(action.task_id).first();
+  if (!task) return { allowed: false, status: "NOT_FOUND", reason: "TASK_NOT_FOUND" };
   const rule = ACTION_POLICY[action.category];
 
   if (rule === "BLOCK") {
@@ -161,10 +172,6 @@ export async function evaluateAction(db, proposal, now = Math.floor(Date.now() /
     }, now);
     return { allowed: true, status: "ALLOWED", category: action.category, reason: "POLICY_ALLOWED" };
   }
-
-  const task = await db.prepare("SELECT id, status FROM tasks WHERE id = ?")
-    .bind(action.task_id).first();
-  if (!task) return { allowed: false, status: "NOT_FOUND", reason: "TASK_NOT_FOUND" };
 
   const approvalId = crypto.randomUUID();
   const expiresAt = now + 3600;

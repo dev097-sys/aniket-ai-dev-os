@@ -3,6 +3,7 @@ import {
   evaluateAction,
   isApprovedForExecution,
   validateActionProposal,
+  containsSecretLikeText,
 } from "./permissions.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -124,6 +125,7 @@ async function decideApproval(request, id, db) {
   if (typeof note !== "string" || note.trim().length > MAX_NOTE_CHARS) {
     return json({ error: "invalid_note" }, 400);
   }
+  if (containsSecretLikeText(note)) return json({ error: "secret_like_note_rejected" }, 400);
 
   const now = Math.floor(Date.now() / 1000);
   const current = await db.prepare(
