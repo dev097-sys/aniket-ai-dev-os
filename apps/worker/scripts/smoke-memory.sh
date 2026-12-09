@@ -5,6 +5,10 @@ set -Eeuo pipefail
 BASE="${BASE:-http://127.0.0.1:8787}"
 WRANGLER_BIN="${WRANGLER_BIN:-wrangler}"
 DB=aniket-ai-os-db
+PERSIST_ARGS=()
+if [[ -n "${WRANGLER_PERSIST_TO:-}" ]]; then
+  PERSIST_ARGS+=(--persist-to "$WRANGLER_PERSIST_TO")
+fi
 PW="$(sed -n 's/^APP_PASSWORD=//p' .dev.vars | head -n1 | tr -d "\"'")"
 JAR="$(mktemp)"; BODY="$(mktemp)"
 trap 'rm -f "$JAR" "$BODY"' EXIT
@@ -16,7 +20,7 @@ check() {
 code() { curl -s -o "$BODY" -w '%{http_code}' "$@"; }
 json_post() { curl -s -o "$BODY" -w '%{http_code}' -b "$JAR" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' -d "$1" "$BASE/api/memories"; }
 sql_value() {
-  "$WRANGLER_BIN" d1 execute "$DB" --local --json --command "$1" |
+  "$WRANGLER_BIN" d1 execute "$DB" --local "${PERSIST_ARGS[@]}" --json --command "$1" |
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);function f(v){if(Array.isArray(v)){for(const a of v){const z=f(a);if(z!==undefined)return z;}}else if(v&&typeof v==="object"){if("r" in v)return v.r;for(const a of Object.values(v)){const z=f(a);if(z!==undefined)return z;}}}const v=f(x);if(v!==undefined)process.stdout.write(String(v));}catch(e){process.exitCode=2;}});'
 }
 check "list without session" 401 "$(code "$BASE/api/memories")"
