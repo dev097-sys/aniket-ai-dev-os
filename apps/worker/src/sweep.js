@@ -5,6 +5,7 @@ import { TASK_STATUSES } from "./tasks.js";
 const BATCH = 5; // max re-sends per source per run (protects the free-tier queue budget)
 const OUTBOX_AGE = 60; // seconds before a PENDING outbox row is retried
 const STUCK_AGE = 600; // seconds a task may sit QUEUED before it is re-sent
+const EXPIRED_LEASE_COOLDOWN = 60; // seconds between recovery dispatch attempts
 
 function st(name) {
   const i = TASK_STATUSES.indexOf(name);
@@ -21,11 +22,12 @@ export async function sweepTasks(env) {
   const queue = env.aniket_ai_os_tasks;
   if (!db || !queue) {
     console.error("sweep: binding missing");
-    return { outbox: 0, stuck: 0 };
+    return { outbox: 0, stuck: 0, expired: 0 };
   }
   const now = nowSec();
   let outbox = 0;
   let stuck = 0;
+  let expired = 0;
 
   // 1) Sends that failed at creation time (outbox still PENDING).
   const pending = await db
@@ -70,6 +72,43 @@ export async function sweepTasks(env) {
     }
   }
 
-  console.log("sweep: outbox=" + outbox + " stuck=" + stuck);
-  return { outbox, stuck };
+  // 3) A worker may have died after claiming a task. Re-dispatch only while
+  // the same RUNNING lease is still expired; the conditional update is a CAS
+  // guard against a concurrent reclaim/lease renewal. It also throttles repeats.
+  const expiredRows = await db
+    .prepare(
+      "SELECT id FROM tasks WHERE status = ? AND lease_until IS NOT NULL AND lease_until < ? AND updated_at < ? ORDER BY lease_until LIMIT ?"
+    )
+    .bind(
+      st("RUNNING"),
+      now,
+      now - EXPIRED_LEASE_COOLDOWN,
+      BATCH
+    )
+    .all();
+  for (const row of expiredRows.results || []) {
+    try {
+      const marked = await db
+        .prepare(
+          "UPDATE tasks SET updated_at = ? WHERE id = ? AND status = ? AND lease_until IS NOT NULL AND lease_until < ? AND updated_at < ?"
+        )
+        .bind(
+          now,
+          row.id,
+          st("RUNNING"),
+          now,
+          now - EXPIRED_LEASE_COOLDOWN
+        )
+        .run();
+      if (marked.meta?.changes !== 1) continue;
+
+      await queue.send({ taskId: row.id });
+      expired++;
+    } catch (err) {
+      console.error("sweep expired-lease send failed:", err && err.name);
+    }
+  }
+
+  console.log("sweep: outbox=" + outbox + " stuck=" + stuck + " expired=" + expired);
+  return { outbox, stuck, expired };
 }
