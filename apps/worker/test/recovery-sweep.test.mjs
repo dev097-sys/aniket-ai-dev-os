@@ -96,6 +96,14 @@ test("sweep redispatches an expired RUNNING lease and throttles repeat attempts"
   assert.deepEqual(sent, [{ taskId: task.id }]);
   assert.ok(task.updated_at >= Math.floor(Date.now() / 1000));
   assert.equal(db.guardCalls, 1);
+
+  // A second sweep inside the cooldown window must not enqueue a duplicate.
+  const second = await sweepTasks({
+    aniket_ai_os_db: db,
+    aniket_ai_os_tasks: { async send(message) { sent.push(message); } },
+  });
+  assert.equal(second.expired, 0);
+  assert.equal(sent.length, 1);
 });
 
 test("sweep skips a lease renewed after candidate selection", async () => {
@@ -119,4 +127,18 @@ test("sweep skips a lease renewed after candidate selection", async () => {
 test("sweep returns zero recovery counts when bindings are missing", async () => {
   const result = await sweepTasks({});
   assert.deepEqual(result, { outbox: 0, stuck: 0, expired: 0 });
+});
+
+
+test("expired lease recovery is capped at five tasks per sweep", async () => {
+  const tasks = Array.from({ length: 7 }, (_, index) => expiredTask("expired-batch-" + index));
+  const db = new FakeD1(tasks);
+  const sent = [];
+  const result = await sweepTasks({
+    aniket_ai_os_db: db,
+    aniket_ai_os_tasks: { async send(message) { sent.push(message); } },
+  });
+
+  assert.equal(result.expired, 5);
+  assert.equal(sent.length, 5);
 });
