@@ -7,7 +7,7 @@ WRANGLER_BIN="${WRANGLER_BIN:-wrangler}"
 DB=aniket-ai-os-db
 PERSIST_ARGS=()
 if [[ -n "${WRANGLER_PERSIST_TO:-}" ]]; then PERSIST_ARGS+=(--persist-to "$WRANGLER_PERSIST_TO"); fi
-PW="$(sed -n 's/^APP_PASSWORD=//p' .dev.vars | head -n1 | tr -d "\"'")"
+PW="$(sed -n 's/^APP_PASSWORD=//p' .dev.vars | head -n1)"
 JAR="$(mktemp)"; BODY="$(mktemp)"
 trap 'rm -f "$JAR" "$BODY"' EXIT
 pass=0; fail=0
