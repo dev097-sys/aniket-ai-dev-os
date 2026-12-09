@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleTaskQueue } from "../src/consumer.js";
 import { ProviderError } from "../src/provider-contract.mjs";
+import { createApprovalCheckpoint, markApprovalDecision } from "../src/workflow.js";
 
 const TASK_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -11,6 +12,7 @@ function createTask() {
     status: "QUEUED",
     agent_type: "general",
     prompt: "Explain why queues are useful. Synthetic test only.",
+    checkpoint_json: null,
     attempt_count: 0,
     lease_until: null,
     model_provider: null,
@@ -37,11 +39,15 @@ class FakeStatement {
     if (this.sql.includes("SELECT attempt_count FROM tasks")) {
       return this.db.task ? { attempt_count: this.db.task.attempt_count } : null;
     }
-    if (this.sql.includes("SELECT agent_type, prompt FROM tasks")) {
+    if (this.sql.includes("SELECT status, action_type, expires_at FROM approvals")) {
+      return this.db.approval;
+    }
+    if (this.sql.includes("SELECT agent_type, prompt, checkpoint_json FROM tasks")) {
       if (!this.db.task) return null;
       return {
         agent_type: this.db.task.agent_type,
         prompt: this.db.task.prompt,
+        checkpoint_json: this.db.task.checkpoint_json,
       };
     }
     throw new Error("Unexpected first() query in fake D1");
@@ -115,8 +121,9 @@ class FakeStatement {
 }
 
 class FakeD1 {
-  constructor(task) {
+  constructor(task, approval = null) {
     this.task = task;
+    this.approval = approval;
     this.events = [];
     this.lastChanges = 0;
   }
@@ -373,4 +380,84 @@ test("duplicate delivery does not start work while another attempt holds a live 
   assert.equal(task.attempt_count, 1);
   assert.equal(msg.acknowledged, true);
   assert.equal(msg.retried, false);
+});
+
+
+test("approved checkpoint resumes with verified context but no external execution claim", async () => {
+  const task = createTask();
+  const now = Math.floor(Date.now() / 1000);
+  const checkpoint = createApprovalCheckpoint({
+    approvalId: "22222222-2222-4222-8222-222222222222",
+    actionType: "send_email",
+    category: "EXTERNAL_WRITE",
+    summary: "Send the prepared synthetic project update.",
+    requestedBy: "agent",
+    input: { draft: "Synthetic draft only." },
+    requestedAt: now - 10,
+    expiresAt: now + 3600,
+  });
+  task.checkpoint_json = JSON.stringify(markApprovalDecision(checkpoint, {
+    decision: "APPROVE",
+    decidedAt: now,
+    note: "Synthetic owner approval",
+  }));
+  const db = new FakeD1(task, {
+    status: "APPROVED",
+    action_type: "send_email",
+    expires_at: now + 3600,
+  });
+  const msg = message();
+  let capturedRequest;
+  const provider = {
+    async generate(request) {
+      capturedRequest = request;
+      return { providerId: "fake-provider", modelId: "fake-model-v1", text: "Prepared continuation; no email was sent." };
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.equal(task.status, "COMPLETED");
+  assert.match(capturedRequest.context, /Owner decision: APPROVED/);
+  assert.match(capturedRequest.context, /no external-action executor/);
+  assert.match(capturedRequest.context, /Do not perform, simulate, or claim/);
+  assert.equal(msg.acknowledged, true);
+});
+
+test("approved checkpoint fails closed when its approval record is not approved", async () => {
+  const task = createTask();
+  const now = Math.floor(Date.now() / 1000);
+  const checkpoint = createApprovalCheckpoint({
+    approvalId: "33333333-3333-4333-8333-333333333333",
+    actionType: "delete_archive",
+    category: "DESTRUCTIVE",
+    summary: "Synthetic destructive action.",
+    input: {},
+    requestedAt: now - 10,
+    expiresAt: now + 3600,
+  });
+  task.checkpoint_json = JSON.stringify(markApprovalDecision(checkpoint, {
+    decision: "APPROVE",
+    decidedAt: now,
+  }));
+  const db = new FakeD1(task, {
+    status: "PENDING",
+    action_type: "delete_archive",
+    expires_at: now + 3600,
+  });
+  const msg = message();
+  let providerCalled = false;
+  const provider = {
+    async generate() {
+      providerCalled = true;
+      return { providerId: "fake-provider", modelId: "fake-model-v1", text: "Must not run." };
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.equal(providerCalled, false);
+  assert.equal(task.status, "FAILED");
+  assert.equal(task.error_code, "INVALID_REQUEST");
+  assert.equal(msg.acknowledged, true);
 });
