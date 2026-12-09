@@ -93,6 +93,8 @@ echo "Running origin-validation smoke tests..."
 bash scripts/smoke-origin.sh
 echo "Running task API smoke tests..."
 bash scripts/smoke-tasks.sh "$BASE"
+echo "Running memory API smoke tests..."
+bash scripts/smoke-memory.sh
 echo "Running queue-consumer smoke tests..."
 bash scripts/smoke-queue.sh
 echo "Running scheduled recovery-sweep smoke tests..."
