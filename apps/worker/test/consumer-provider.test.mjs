@@ -75,9 +75,9 @@ class FakeStatement {
     }
 
     if (this.sql.includes("model_provider = ?")) {
-      const [status, provider, model, output, completedAt, updatedAt, taskId, expectedStatus] = this.values;
+      const [status, provider, model, output, completedAt, updatedAt, taskId, expectedStatus, expectedAttempt] = this.values;
       const task = this.db.task;
-      if (!task || task.id !== taskId || task.status !== expectedStatus) {
+      if (!task || task.id !== taskId || task.status !== expectedStatus || task.attempt_count !== expectedAttempt) {
         return { meta: { changes: 0 } };
       }
       Object.assign(task, {
@@ -95,9 +95,9 @@ class FakeStatement {
     }
 
     if (this.sql.includes("error_code = ?, error_message = ?")) {
-      const [status, errorCode, errorMessage, updatedAt, taskId, expectedStatus] = this.values;
+      const [status, errorCode, errorMessage, updatedAt, taskId, expectedStatus, expectedAttempt] = this.values;
       const task = this.db.task;
-      if (!task || task.id !== taskId || task.status !== expectedStatus) {
+      if (!task || task.id !== taskId || task.status !== expectedStatus || task.attempt_count !== expectedAttempt) {
         return { meta: { changes: 0 } };
       }
       Object.assign(task, {
@@ -301,4 +301,75 @@ test("retry event is omitted when the task transition is rejected", async () => 
   assert.equal(task.status, "CANCELLED");
   assert.equal(db.events.some((event) => event.event_type === "retry_scheduled"), false);
   assert.equal(msg.retried, true);
+});
+
+
+test("a stale worker cannot overwrite output after a newer attempt claims the task", async () => {
+  const task = createTask();
+  const db = new FakeD1(task);
+  const msg = message();
+  const provider = {
+    async generate() {
+      // Simulate the lease expiring and a newer consumer claiming attempt 2.
+      task.attempt_count = 2;
+      task.lease_until = Math.floor(Date.now() / 1000) + 300;
+      return {
+        providerId: "stale-provider",
+        modelId: "stale-model",
+        text: "This stale output must not be persisted.",
+      };
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.equal(task.status, "RUNNING");
+  assert.equal(task.attempt_count, 2);
+  assert.equal(task.output_text, null);
+  assert.equal(db.events.some((event) => event.event_type === "completed"), false);
+  assert.equal(msg.acknowledged, true);
+});
+
+test("a stale worker cannot schedule a retry over a newer attempt", async () => {
+  const task = createTask();
+  const db = new FakeD1(task);
+  const msg = message();
+  const provider = {
+    async generate() {
+      task.attempt_count = 2;
+      task.lease_until = Math.floor(Date.now() / 1000) + 300;
+      throw new ProviderError("RATE_LIMIT", "Synthetic stale rate limit", { retryable: true });
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.equal(task.status, "RUNNING");
+  assert.equal(task.attempt_count, 2);
+  assert.equal(db.events.some((event) => event.event_type === "retry_scheduled"), false);
+  assert.equal(msg.acknowledged, true);
+  assert.equal(msg.retried, false);
+});
+
+test("duplicate delivery does not start work while another attempt holds a live lease", async () => {
+  const task = createTask();
+  task.status = "RUNNING";
+  task.attempt_count = 1;
+  task.lease_until = Math.floor(Date.now() / 1000) + 120;
+  const db = new FakeD1(task);
+  const msg = message();
+  let providerCalls = 0;
+  const provider = {
+    async generate() {
+      providerCalls += 1;
+      return { providerId: "fake", modelId: "fake", text: "unexpected" };
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.equal(providerCalls, 0);
+  assert.equal(task.attempt_count, 1);
+  assert.equal(msg.acknowledged, true);
+  assert.equal(msg.retried, false);
 });
