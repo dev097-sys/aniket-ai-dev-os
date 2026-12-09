@@ -47,40 +47,48 @@ val() {
 }
 uuid() { cat /proc/sys/kernel/random/uuid; }
 
-A=$(uuid); B=$(uuid); C=$(uuid); N=$(date +%s)
+A=$(uuid); B=$(uuid); C=$(uuid); D=$(uuid); N=$(date +%s)
 cleanup() {
-  sql "DELETE FROM sync_outbox WHERE id IN ('smk-ob-b','smk-ob-c'); DELETE FROM task_events WHERE task_id IN ('$A','$B','$C'); DELETE FROM tasks WHERE id IN ('$A','$B','$C');" >/dev/null || true
+  sql "DELETE FROM sync_outbox WHERE id IN ('smk-ob-b','smk-ob-c'); DELETE FROM task_events WHERE task_id IN ('$A','$B','$C','$D'); DELETE FROM tasks WHERE id IN ('$A','$B','$C','$D');" >/dev/null || true
 }
 trap cleanup EXIT
 
 ins() { sql "INSERT INTO tasks (id,title,prompt,status,created_at,updated_at) VALUES ('$1','sweep smoke','synthetic smoke prompt','QUEUED',$2,$2);" >/dev/null; }
+ins_running() { sql "INSERT INTO tasks (id,title,prompt,status,attempt_count,lease_until,created_at,updated_at) VALUES ('$1','expired lease smoke','synthetic expired lease prompt','RUNNING',1,$2,$3,$2);" >/dev/null; }
 ob() { sql "INSERT INTO sync_outbox (id,entity_type,entity_id,operation,payload_json,status,created_at) VALUES ('$1','task','$2','DISPATCH_QUEUE',json_object('taskId','$2'),'PENDING',$3);" >/dev/null; }
 ins "$A" $((N-700))
 ins "$B" "$N"; ob smk-ob-b "$B" $((N-120))
 ins "$C" "$N"; ob smk-ob-c "$C" "$N"
+ins_running "$D" $((N-700)) "$N"
 
 check "fixture A inserted" 1 "$(val "SELECT COUNT(*) AS r FROM tasks WHERE id='$A';")"
 check "fixture B inserted" 1 "$(val "SELECT COUNT(*) AS r FROM tasks WHERE id='$B';")"
 check "fixture C inserted" 1 "$(val "SELECT COUNT(*) AS r FROM tasks WHERE id='$C';")"
+check "fixture D expired lease inserted" 1 "$(val "SELECT COUNT(*) AS r FROM tasks WHERE id='$D' AND status='RUNNING' AND lease_until < $N;")"
 check "fixture outbox rows inserted" 2 "$(val "SELECT COUNT(*) AS r FROM sync_outbox WHERE id IN ('smk-ob-b','smk-ob-c');")"
 
 check "scheduled endpoint" 200 "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/__scheduled?cron=*%2F5+*+*+*+*")"
 
-sa=""; sb=""
+sa=""; sb=""; sd=""
 for i in $(seq 1 15); do
   sa=$(val "SELECT status AS r FROM tasks WHERE id='$A';")
   sb=$(val "SELECT status AS r FROM tasks WHERE id='$B';")
-  [ "$sa" = FAILED ] && [ "$sb" = FAILED ] && break
+  sd=$(val "SELECT status AS r FROM tasks WHERE id='$D';")
+  [ "$sa" = FAILED ] && [ "$sb" = FAILED ] && [ "$sd" = FAILED ] && break
   sleep 2
 done
 check "A (stuck QUEUED 700 s) re-dispatched and failed closed" FAILED "$sa"
 check "B (PENDING outbox 120 s) re-dispatched and failed closed" FAILED "$sb"
+check "D (expired RUNNING lease) re-dispatched and failed closed" FAILED "$sd"
 check "A missing-key failure classified" AUTHENTICATION "$(val "SELECT error_code AS r FROM tasks WHERE id='$A';")"
 check "B missing-key failure classified" AUTHENTICATION "$(val "SELECT error_code AS r FROM tasks WHERE id='$B';")"
+check "D missing-key failure classified" AUTHENTICATION "$(val "SELECT error_code AS r FROM tasks WHERE id='$D';")"
 check "A claimed event recorded" 1 "$(val "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$A' AND event_type='claimed';")"
 check "B claimed event recorded" 1 "$(val "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$B' AND event_type='claimed';")"
 check "A failed event recorded" 1 "$(val "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$A' AND event_type='failed';")"
 check "B failed event recorded" 1 "$(val "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$B' AND event_type='failed';")"
+check "D claimed event recorded" 1 "$(val "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$D' AND event_type='claimed';")"
+check "D failed event recorded" 1 "$(val "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$D' AND event_type='failed';")"
 check "B outbox marked SENT" SENT "$(val "SELECT status AS r FROM sync_outbox WHERE id='smk-ob-b';")"
 check "C (fresh outbox) left PENDING" PENDING "$(val "SELECT status AS r FROM sync_outbox WHERE id='smk-ob-c';")"
 check "C (fresh task) still QUEUED" QUEUED "$(val "SELECT status AS r FROM tasks WHERE id='$C';")"
