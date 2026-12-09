@@ -36,7 +36,7 @@ This file records design decisions as they are implemented. Anything marked "not
 
 **Local preview origin.** `ALLOWED_ORIGIN` is an optional variable that lets one extra origin pass the Origin check, so the dashboard works through Cloud Shell Web Preview. It is read only from the git-ignored `.dev.vars` and must NEVER be set in production (`wrangler.toml` vars or secrets). Exact match only, so lookalike origins are rejected. When it is unset, only the request's own origin is accepted. Covered by `scripts/smoke-origin.sh`, which skips itself when the variable is unset.
 
-## Task model (M5; schema applied, routes not yet built)
+## Task model (M5/M6; schema, routes, consumer and recovery implemented; deployment not verified)
 
 ### Status vocabulary
 
@@ -66,12 +66,12 @@ Transitions used in M5: `QUEUED` to `RUNNING` by a conditional claim, then `COMP
 | `/api/login` | POST | Create a session | Public, throttled | Implemented |
 | `/api/me` | GET | Validate the current session | Session cookie | Implemented |
 | `/api/logout` | POST | End the session | Origin-checked | Implemented |
-| `/api/tasks` | GET | Latest 50 tasks, newest first | Session cookie | M5 |
-| `/api/tasks` | POST | Create and enqueue a task | Session cookie | M5 |
-| `/api/tasks/:id` | GET | One task and its latest 50 events | Session cookie | M5 |
-| `/api/memories` | GET, POST | Search or add approved memories | Session cookie | Later (M7) |
-| `/api/approvals` | GET | List approval requests | Session cookie | Later (M8) |
-| `/api/approvals/:id` | POST | Approve or reject a proposed action | Session cookie | Later (M8) |
+| `/api/tasks` | GET | Latest 50 tasks, newest first | Session cookie | Implemented; local D1 smoke-tested |
+| `/api/tasks` | POST | Create and enqueue a task | Session cookie | Implemented; local D1 smoke-tested |
+| `/api/tasks/:id` | GET | One task and its latest 50 events | Session cookie | Implemented; local D1 smoke-tested |
+| `/api/memories` | GET, POST | Search/list or add a classified memory | Session cookie | M7 implemented; local D1 CI-tested |
+| `/api/memories/:id` | GET, DELETE | Retrieve or explicitly delete a memory | Session cookie | M7 implemented; local D1 CI-tested |\n| `/api/approvals` | GET | List approval requests | Session cookie | Later (cloud M8) |
+| `/api/approvals/:id` | POST | Approve or reject a proposed action | Session cookie | Later (cloud M8) |
 
 ### Task payload
 
@@ -93,4 +93,28 @@ The server creates the task ID (a UUID) and every timestamp, and controls status
 
 `POST /api/tasks` saves the task (status `QUEUED`), a `task_events` row and a `sync_outbox` row (operation `DISPATCH_QUEUE`, payload containing only the task ID) in one atomic D1 batch. Only after that succeeds does it send `{"taskId": "..."}` to the queue binding `aniket_ai_os_tasks`, then mark the outbox row `SENT`. If the send fails, the outbox row stays `PENDING` and a safe event is recorded, so the task is never lost.
 
-The `sync_outbox` table is required for this and is **not yet in the database**. Migration `0004` will add it. (This corrects the scope note in ADR-006.)
+The `sync_outbox` table is created by migration `0004_add_sync_outbox.sql`. Migration `0005_add_memories.sql` adds cloud memory storage and a deletion audit table.
+
+
+## Memory model and API (M7; local D1 CI verified, not deployed)
+
+The Worker stores owner memory in D1. The supported categories are:
+
+- `PERSONAL_PREFERENCE`
+- `PROJECT`
+- `KNOWLEDGE`
+- `PROCEDURAL`
+- `EPISODIC`
+
+Certainty/status is explicit: `CONFIRMED`, `PROPOSED`, `UNKNOWN`, `SUPERSEDED`, or `REJECTED`. Owner-created records default to `USER` provenance and `CONFIRMED`; the API preserves an explicitly supplied allowed status rather than silently changing it. Allowed provenance values are `USER`, `SYSTEM`, `MODEL`, `WEB`, `FILE`, and `TASK`.
+
+| Route | Method | Purpose |
+|---|---|---|
+| `/api/memories` | GET | Bounded list/search; optional `q`, `project_id`, `kind`, `status`, and `limit` filters |
+| `/api/memories` | POST | Create a classified memory |
+| `/api/memories/:id` | GET | Retrieve one memory |
+| `/api/memories/:id` | DELETE | Explicitly delete one memory and retain a deletion audit event |
+
+All routes require the owner session. State-changing requests also pass the Worker's same-origin check. SQL values are parameterized; search terms are escaped for LIKE wildcards; list results are limited to 50; content is limited to 8,000 characters. Project references must point to an existing project. The API rejects unrecognised fields and common credential-like patterns. This pattern check is heuristic and cannot guarantee detection of every secret; credentials must never be entered as memory content.
+
+**Not yet built:** browser IndexedDB cache, offline pending-sync queue, conflict resolution, automatic retrieval of relevant memories into task prompts, memory editing/version history, and deployment of migration 0005 to remote D1. No vector search is included.
