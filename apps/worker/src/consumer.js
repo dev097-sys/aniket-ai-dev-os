@@ -45,7 +45,7 @@ async function addEvent(db, taskId, eventType, details = {}) {
     .run();
 }
 
-async function runTask(db, taskId, provider) {
+async function runTask(db, taskId, provider, attempt) {
   const task = await db
     .prepare("SELECT agent_type, prompt FROM tasks WHERE id = ?")
     .bind(taskId)
@@ -65,11 +65,11 @@ async function runTask(db, taskId, provider) {
       .prepare(
         `UPDATE tasks SET status = ?, model_provider = ?, model_name = ?, output_text = ?,
            error_code = NULL, error_message = NULL, completed_at = ?, lease_until = NULL,
-           updated_at = ? WHERE id = ? AND status = ?`
+           updated_at = ? WHERE id = ? AND status = ? AND attempt_count = ?`
       )
       .bind(
         st("COMPLETED"), result.providerId, result.modelId, result.text,
-        now, now, taskId, st("RUNNING")
+        now, now, taskId, st("RUNNING"), attempt
       ),
     db
       .prepare(
@@ -87,30 +87,31 @@ async function runTask(db, taskId, provider) {
   ]);
 }
 
-async function failTask(db, taskId, reason, message = "Task could not be completed") {
+async function failTask(db, taskId, reason, message = "Task could not be completed", attempt) {
   const now = nowSec();
-  await db.batch([
+  const results = await db.batch([
     db
       .prepare(
-        "UPDATE tasks SET status = ?, error_code = ?, error_message = ?, lease_until = NULL, updated_at = ? WHERE id = ? AND status = ?"
+        "UPDATE tasks SET status = ?, error_code = ?, error_message = ?, lease_until = NULL, updated_at = ? WHERE id = ? AND status = ? AND attempt_count = ?"
       )
-      .bind(st("FAILED"), reason, message, now, taskId, st("RUNNING")),
+      .bind(st("FAILED"), reason, message, now, taskId, st("RUNNING"), attempt),
     db
       .prepare(
         "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) SELECT ?, ?, ?, ?, ? WHERE changes() = 1"
       )
       .bind(crypto.randomUUID(), taskId, "failed", JSON.stringify({ reason }), now),
   ]);
+  return results[0]?.meta?.changes === 1;
 }
 
 async function scheduleRetry(db, taskId, reason, message, attempt) {
   const now = nowSec();
-  await db.batch([
+  const results = await db.batch([
     db
       .prepare(
-        "UPDATE tasks SET status = ?, error_code = ?, error_message = ?, lease_until = NULL, updated_at = ? WHERE id = ? AND status = ?"
+        "UPDATE tasks SET status = ?, error_code = ?, error_message = ?, lease_until = NULL, updated_at = ? WHERE id = ? AND status = ? AND attempt_count = ?"
       )
-      .bind(st("RETRY_PENDING"), reason, message, now, taskId, st("RUNNING")),
+      .bind(st("RETRY_PENDING"), reason, message, now, taskId, st("RUNNING"), attempt),
     db
       .prepare(
         "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) SELECT ?, ?, ?, ?, ? WHERE changes() = 1"
@@ -120,6 +121,7 @@ async function scheduleRetry(db, taskId, reason, message, attempt) {
         JSON.stringify({ reason, attempt }), now
       ),
   ]);
+  return results[0]?.meta?.changes === 1;
 }
 
 async function handleOne(msg, db, provider) {
@@ -129,6 +131,7 @@ async function handleOne(msg, db, provider) {
     return;
   }
 
+  let claimedAttempt = null;
   try {
     const claimed = await claimTask(db, taskId);
     if (!claimed) {
@@ -136,32 +139,36 @@ async function handleOne(msg, db, provider) {
       return;
     }
     const row = await db.prepare("SELECT attempt_count FROM tasks WHERE id = ?").bind(taskId).first();
-    if (row && row.attempt_count > MAX_ATTEMPTS) {
-      await failTask(db, taskId, "attempt_limit_reached", "Maximum task attempts reached");
+    claimedAttempt = row?.attempt_count ?? null;
+    if (claimedAttempt !== null && claimedAttempt > MAX_ATTEMPTS) {
+      await failTask(db, taskId, "attempt_limit_reached", "Maximum task attempts reached", claimedAttempt);
       msg.ack();
       return;
     }
-    await addEvent(db, taskId, "claimed", { attempt: row ? row.attempt_count : 1 });
-    await runTask(db, taskId, provider);
+    await addEvent(db, taskId, "claimed", { attempt: claimedAttempt ?? 1 });
+    await runTask(db, taskId, provider, claimedAttempt);
     msg.ack();
   } catch (err) {
+    if (claimedAttempt === null) {
+      console.error("queue error before claim:", err && err.name);
+      msg.retry();
+      return;
+    }
+
     if (err instanceof ProviderError && !err.retryable) {
-      await failTask(db, taskId, err.category, err.message);
+      await failTask(db, taskId, err.category, err.message, claimedAttempt);
       msg.ack();
       return;
     }
 
-    const attemptRow = await db
-      .prepare("SELECT attempt_count FROM tasks WHERE id = ?")
-      .bind(taskId)
-      .first();
     const reason = err instanceof ProviderError ? err.category : "WORKER_ERROR";
     const safeMessage = err instanceof ProviderError
       ? err.message
       : "Task processing failed unexpectedly";
-    await scheduleRetry(db, taskId, reason, safeMessage, attemptRow?.attempt_count ?? 1);
+    const rescheduled = await scheduleRetry(db, taskId, reason, safeMessage, claimedAttempt);
     console.error("queue error:", err && err.name);
-    msg.retry();
+    if (rescheduled) msg.retry();
+    else msg.ack(); // A newer attempt or terminal transition now owns the task.
   }
 }
 
