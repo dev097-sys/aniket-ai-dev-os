@@ -39,10 +39,10 @@ class FakeStatement {
     if (this.sql.includes("SELECT attempt_count FROM tasks")) {
       return this.db.task ? { attempt_count: this.db.task.attempt_count } : null;
     }
-    if (this.sql.includes("SELECT status, action_type, expires_at FROM approvals")) {
+    if (this.sql.includes("FROM approvals")) {
       return this.db.approval;
     }
-    if (this.sql.includes("SELECT agent_type, prompt, checkpoint_json FROM tasks")) {
+    if (this.sql.includes("FROM tasks") && this.sql.includes("agent_type")) {
       if (!this.db.task) return null;
       return {
         agent_type: this.db.task.agent_type,
