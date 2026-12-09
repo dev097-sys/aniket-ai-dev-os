@@ -300,7 +300,8 @@ test("retry event is omitted when the task transition is rejected", async () => 
 
   assert.equal(task.status, "CANCELLED");
   assert.equal(db.events.some((event) => event.event_type === "retry_scheduled"), false);
-  assert.equal(msg.retried, true);
+  assert.equal(msg.acknowledged, true);
+  assert.equal(msg.retried, false);
 });
 
 
