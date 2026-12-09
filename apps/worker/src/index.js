@@ -17,6 +17,7 @@ import {
 } from "./session.js";
 import { handleTasksRoute } from "./tasks.js";
 import { handleMemoriesRoute } from "./memories.js";
+import { handleApprovalsRoute } from "./approvals.js";
 import { handleTaskQueue } from "./consumer.js";
 import { sweepTasks } from "./sweep.js";
 
@@ -121,6 +122,10 @@ export default {
 
       if (path === "/api/memories" || path.startsWith("/api/memories/")) {
         return await handleMemoriesRoute(request, env, url);
+      }
+
+      if (path === "/api/approvals" || path.startsWith("/api/approvals/")) {
+        return await handleApprovalsRoute(request, env, url);
       }
 
       return json({ error: "not_found" }, 404);

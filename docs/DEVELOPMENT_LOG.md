@@ -157,3 +157,15 @@
 - **Tests:** 47 Node unit tests passed. Isolated local D1/Worker smoke suites passed: auth 18, origin 4, tasks 17, memory 21, queue 21, recovery sweep 21 (102 smoke checks total).
 - **Provider safety:** all tests use synthetic data; no live Gemini request or key is used.
 - **Not done:** PR #7 is open and not merged; no remote D1 migration or deployment; no IndexedDB offline cache, sync/conflict handling, memory retrieval into model prompts, or memory UI.
+
+
+## Session 018 — M8 cloud action policy and approval API
+
+- Date: 2026-12-09
+- Branch: m8/cloud-approval-gates, targeting feat/personal-ai-os-foundation.
+- M7 status: PR #7 merged to the foundation branch at e6d0aef; post-merge Worker validation passed. No deployment or remote migration was performed.
+- Reference patterns: durable workflow pause/resume (LangGraph), human approval and scheduling patterns (Cloudflare Agents), and explicit memory lifecycle (Letta/Mem0). Only compatible patterns are adopted; no framework dependency or vector database was added.
+- Added: D1 approvals table with expiry; backend policy helper mirroring the local prototype; authenticated list/propose/approve/reject routes; server-side exact-action and expiry recheck helper; tablet dashboard pending-approval panel; local D1 smoke coverage and unit tests.
+- Safety: financial and security changes blocked; destructive/external writes require owner approval; external reads remain blocked until explicitly allowlisted; client-supplied approval flags rejected. Approval is recorded but does not execute or resume the task.
+- Verification: pending CI on PR creation. No live provider call, billing activation, remote migration or deployment.
+- Remaining skeleton work: workflow checkpoint/resume after approval, IndexedDB cache and sync, memory retrieval into task context, specialist agent registry, tool contracts/execution, artifacts and end-to-end orchestration.

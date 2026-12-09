@@ -82,7 +82,76 @@ async function refresh() {
     if (!r.ok) { $('#list-msg').textContent = 'Could not load tasks (HTTP ' + r.status + ').'; return; }
     $('#list-msg').textContent = 'Updated ' + new Date().toLocaleTimeString();
     renderTasks(r.data.tasks || []);
+    await refreshApprovals();
   } catch (e) { if (e.message !== 'unauthenticated') $('#list-msg').textContent = 'Network error; will retry.'; }
+}
+
+
+async function refreshApprovals() {
+  try {
+    const r = await api('/api/approvals?status=PENDING');
+    if (!r.ok) {
+      $('#approval-msg').textContent = 'Could not load approvals (HTTP ' + r.status + ').';
+      return;
+    }
+    renderApprovals(r.data.approvals || []);
+  } catch (e) {
+    if (e.message !== 'unauthenticated') $('#approval-msg').textContent = 'Could not load approvals; will retry.';
+  }
+}
+
+function renderApprovals(items) {
+  const list = $('#approvals');
+  list.replaceChildren();
+  $('#approval-msg').textContent = items.length
+    ? items.length + ' action(s) waiting for your decision.'
+    : 'No pending actions.';
+  if (!items.length) {
+    list.append(el('p', 'Nothing needs your approval right now.', 'muted'));
+    return;
+  }
+  for (const item of items) {
+    const card = el('article', undefined, 'task');
+    const heading = el('div', undefined, 'row');
+    heading.append(el('h3', item.action_type), el('span', item.status, 'badge'));
+    card.append(heading);
+    card.append(el('p', item.category + ' | Task: ' + (item.task_title || item.task_id), 'muted'));
+    card.append(el('p', item.summary));
+    card.append(el('p', 'Expires ' + fmt(item.expires_at), 'muted'));
+    const actions = el('div', undefined, 'row');
+    const approve = el('button', 'Approve');
+    const reject = el('button', 'Reject', 'secondary');
+    approve.addEventListener('click', () => decideApproval(item.id, 'APPROVE', approve, reject));
+    reject.addEventListener('click', () => decideApproval(item.id, 'REJECT', approve, reject));
+    actions.append(approve, reject);
+    card.append(actions);
+    list.append(card);
+  }
+}
+
+async function decideApproval(id, decision, approveButton, rejectButton) {
+  approveButton.disabled = true;
+  rejectButton.disabled = true;
+  try {
+    const r = await api('/api/approvals/' + encodeURIComponent(id), {
+      method: 'POST',
+      body: JSON.stringify({ decision: decision })
+    });
+    if (!r.ok) {
+      $('#approval-msg').textContent = r.data && r.data.error
+        ? 'Decision not saved: ' + r.data.error
+        : 'Decision not saved (HTTP ' + r.status + ').';
+      return;
+    }
+    $('#approval-msg').textContent = 'Decision recorded. The task remains paused until workflow-resume support is added.';
+    await refreshApprovals();
+    refresh();
+  } catch (e) {
+    if (e.message !== 'unauthenticated') $('#approval-msg').textContent = 'Network error; decision was not confirmed.';
+  } finally {
+    approveButton.disabled = false;
+    rejectButton.disabled = false;
+  }
 }
 
 async function login() {
@@ -124,6 +193,7 @@ $('#password').addEventListener('keydown', (e) => { if (e.key === 'Enter') login
 $('#submit').addEventListener('click', createTask);
 $('#logout').addEventListener('click', logout);
 $('#refresh').addEventListener('click', refresh);
+$('#approval-refresh').addEventListener('click', refreshApprovals);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').hidden) refresh(); });
 
 api('/api/tasks').then(() => showApp()).catch(() => {});

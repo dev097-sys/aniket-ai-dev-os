@@ -28,7 +28,7 @@
         <textarea id="prompt" rows="5" maxlength="8000"></textarea>
         <button id="submit">Submit task</button>
         <p id="task-msg" class="muted"></p>
-        <p class="muted">Tasks currently run a placeholder worker. No AI model is called yet.</p>
+        <p class="muted">AI runs only through the server-configured provider. There is no paid fallback. Sensitive and destructive actions are paused for your approval.</p>
       </section>
 
       <section class="panel">
@@ -38,6 +38,15 @@
         </div>
         <p id="list-msg" class="muted"></p>
         <div id="tasks"></div>
+      </section>
+
+      <section class="panel" id="approval-panel">
+        <div class="row">
+          <h2>Pending approvals</h2>
+          <button id="approval-refresh" class="secondary">Refresh</button>
+        </div>
+        <p id="approval-msg" class="muted"></p>
+        <div id="approvals"></div>
       </section>
 
       <button id="logout" class="secondary">Log out</button>
