@@ -41,7 +41,7 @@ check "oversized content rejected" 400 "$(json_post "{\"kind\":\"PROJECT\",\"con
 check "invalid search limit rejected" 400 "$(curl -s -o "$BODY" -w '%{http_code}' -b "$JAR" "$BASE/api/memories?limit=500")"
 check "malformed id not found" 404 "$(curl -s -o "$BODY" -w '%{http_code}' -b "$JAR" "$BASE/api/memories/not-a-uuid")"
 
-check "delete without session" 401 "$(curl -s -o "$BODY" -w '%{http_code}' -X DELETE "$BASE/api/memories/$ID")"
+check "delete without session" 401 "$(curl -s -o "$BODY" -w '%{http_code}' -H "Origin: $BASE" -X DELETE "$BASE/api/memories/$ID")"
 check "delete with owner session" 200 "$(curl -s -o "$BODY" -w '%{http_code}' -b "$JAR" -X DELETE -H "Origin: $BASE" "$BASE/api/memories/$ID")"
 check "deleted memory no longer retrievable" 404 "$(curl -s -o "$BODY" -w '%{http_code}' -b "$JAR" "$BASE/api/memories/$ID")"
 check "deletion audit retained" 1 "$(sql_value "SELECT COUNT(*) AS r FROM memory_events WHERE memory_id='$ID' AND event_type='DELETED';")"
