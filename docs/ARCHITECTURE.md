@@ -118,3 +118,22 @@ Certainty/status is explicit: `CONFIRMED`, `PROPOSED`, `UNKNOWN`, `SUPERSEDED`, 
 All routes require the owner session. State-changing requests also pass the Worker's same-origin check. SQL values are parameterized; search terms are escaped for LIKE wildcards; list results are limited to 50; content is limited to 8,000 characters. Project references must point to an existing project. The API rejects unrecognised fields and common credential-like patterns. This pattern check is heuristic and cannot guarantee detection of every secret; credentials must never be entered as memory content.
 
 **Not yet built:** browser IndexedDB cache, offline pending-sync queue, conflict resolution, automatic retrieval of relevant memories into task prompts, memory editing/version history, and deployment of migration 0005 to remote D1. No vector search is included.
+
+
+## Action policy and owner approvals (M8; Worker API and dashboard, locally tested)
+
+The hosted Worker now mirrors the local Python prototype's action policy:
+
+| Category | Policy |
+|---|---|
+| READ_INTERNAL, WRITE_INTERNAL | Allowed and audited |
+| EXTERNAL_READ | Blocked unless an exact action is explicitly allowlisted; the list is empty initially |
+| EXTERNAL_WRITE, DESTRUCTIVE | Pause the task and require an owner decision |
+| SECURITY_CHANGE | Blocked; owner must make security changes directly |
+| FINANCIAL | Blocked to preserve the zero-budget rule |
+
+POST /api/approvals evaluates a proposed action. GET /api/approvals lists owner-visible requests with bounded results and safe display metadata. POST /api/approvals/:id records only APPROVE or REJECT for an unexpired pending request. Proposals, decisions and task events use D1; task pausing, approval insertion and the request event are committed in one batch. Duplicate or stale decisions are rejected.
+
+Caller-supplied approved flags and approval tokens are rejected. The internal isApprovedForExecution guard checks the persisted decision, exact action type and expiry; a future tool executor must call it immediately before a side effect. Approval does not itself execute an action.
+
+Not yet built: resuming a paused workflow from a saved checkpoint after approval; external tool execution; agent registry; browser IndexedDB memory cache/offline sync; project/artifact UI. The current dashboard can review and decide approvals, but a task remains WAITING_FOR_APPROVAL until workflow-resume support is implemented. No new paid service or orchestration dependency is introduced.

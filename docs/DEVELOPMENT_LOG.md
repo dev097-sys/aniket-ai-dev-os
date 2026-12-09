@@ -156,4 +156,16 @@
 - **Added:** migration `0005_add_memories.sql`; authenticated memory list/search, create, retrieve and explicit delete routes; `memory_events` deletion audit; validation for categories, statuses, provenance, project references, limits and common secret-like formats.
 - **Tests:** 47 Node unit tests passed. Isolated local D1/Worker smoke suites passed: auth 18, origin 4, tasks 17, memory 21, queue 21, recovery sweep 21 (102 smoke checks total).
 - **Provider safety:** all tests use synthetic data; no live Gemini request or key is used.
-- **Not done:** PR #7 is open and not merged; no remote D1 migration or deployment; no IndexedDB offline cache, sync/conflict handling, memory retrieval into model prompts, or memory UI.
+- **Not done:** PR #7 is merged to the foundation branch; migration 0005 has not been applied to remote D1 and nothing has been deployed. IndexedDB offline cache, sync/conflict handling, memory retrieval into model prompts, and memory UI remain open.
+
+
+## Session 018 — M8 cloud action policy and approval API
+
+- Date: 2026-12-09
+- Branch: m8/cloud-approval-gates, targeting feat/personal-ai-os-foundation.
+- M7 status: PR #7 merged to the foundation branch at e6d0aef; post-merge Worker validation passed. No deployment or remote migration was performed.
+- Reference patterns: durable workflow pause/resume (LangGraph), human approval and scheduling patterns (Cloudflare Agents), and explicit memory lifecycle (Letta/Mem0). Only compatible patterns are adopted; no framework dependency or vector database was added.
+- Added: D1 approvals table with expiry; backend policy helper mirroring the local prototype; authenticated list/propose/approve/reject routes; server-side exact-action and expiry recheck helper; tablet dashboard pending-approval panel; local D1 smoke coverage and unit tests.
+- Safety: financial and security changes blocked; destructive/external writes require owner approval; external reads remain blocked until explicitly allowlisted; client-supplied approval flags rejected. Approval is recorded but does not execute or resume the task.
+- Verification: GitHub Actions run 48333386337 passed on commit ff17f6c. All 54 Node tests passed; 129 isolated local D1/Worker smoke checks passed (auth 18, origin 4, tasks 17, memory 21, approvals 27, queue 21, recovery 21). The first run exposed a Bash quoting bug in the new smoke script; it was fixed and the corrected run passed. No live provider call, billing activation, remote migration or deployment.
+- Remaining skeleton work: workflow checkpoint/resume after approval, IndexedDB cache and sync, memory retrieval into task context, specialist agent registry, tool contracts/execution, artifacts and end-to-end orchestration.
