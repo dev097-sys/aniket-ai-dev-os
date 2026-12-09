@@ -137,3 +137,12 @@ POST /api/approvals evaluates a proposed action. GET /api/approvals lists owner-
 Caller-supplied approved flags and approval tokens are rejected. The internal isApprovedForExecution guard checks the persisted decision, exact action type and expiry; a future tool executor must call it immediately before a side effect. Approval does not itself execute an action.
 
 Not yet built: resuming a paused workflow from a saved checkpoint after approval; external tool execution; agent registry; browser IndexedDB memory cache/offline sync; project/artifact UI. The current dashboard can review and decide approvals, but a task remains WAITING_FOR_APPROVAL until workflow-resume support is implemented. No new paid service or orchestration dependency is introduced.
+
+
+## Approval-driven workflow resumption (M9; local D1/Worker tested)
+
+When an owner approves a pending action, the API atomically records the decision, changes the waiting task back to QUEUED, stores an OWNER_APPROVED checkpoint, inserts a DISPATCH_QUEUE outbox row, and records workflow events. It then attempts the queue send. If that send fails, the existing recovery sweep can resend the durable outbox row. Duplicate queue delivery remains protected by the task consumer's atomic claim.
+
+When an owner rejects an action, the approval becomes REJECTED, the checkpoint becomes OWNER_REJECTED, the task becomes CANCELLED, and a cancellation event is recorded. A rejected action is never dispatched.
+
+Before a resumed model request, the consumer parses the checkpoint and rechecks the persisted approval status, exact action type and expiry. The provider receives the checkpoint as context. The current Worker has no external-action executor; it must not claim that an email, deletion, or other external side effect occurred. Actual tool execution is a separate future milestone and must recheck approval immediately before any side effect.
