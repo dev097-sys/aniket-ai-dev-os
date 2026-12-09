@@ -147,3 +147,13 @@
 - **New** `apps/worker/scripts/smoke-origin.sh` (24 lines): sends malformed JSON to `/api/login` with different Origin headers. Allowed and own origin give 400, stranger and lookalike give 403. Prints SKIP when `ALLOWED_ORIGIN` is unset.
 - **Commits** `90136ac` (dashboard login and task UI) and `aab5346` (optional extra origin and smoke-origin.sh). Local only, not pushed yet.
 - **Still unproven:** strict behaviour with `ALLOWED_ORIGIN` removed (no test), polling while the tab is hidden, `Secure` cookie flag over HTTPS, production `APP_PASSWORD`, deployment, real cron, remote D1 use by the consumer and sweep.
+
+
+## Session 017 — M7 cloud memory API foundation
+
+- **Date:** 2026-12-09
+- **Branch / PR:** `m7/cloud-memory-api`, [PR #7](https://github.com/dev097-sys/aniket-ai-dev-os/pull/7), targeting `feat/personal-ai-os-foundation`.
+- **Added:** migration `0005_add_memories.sql`; authenticated memory list/search, create, retrieve and explicit delete routes; `memory_events` deletion audit; validation for categories, statuses, provenance, project references, limits and common secret-like formats.
+- **Tests:** 47 Node unit tests passed. Isolated local D1/Worker smoke suites passed: auth 18, origin 4, tasks 17, memory 21, queue 21, recovery sweep 21 (102 smoke checks total).
+- **Provider safety:** all tests use synthetic data; no live Gemini request or key is used.
+- **Not done:** PR #7 is open and not merged; no remote D1 migration or deployment; no IndexedDB offline cache, sync/conflict handling, memory retrieval into model prompts, or memory UI.
