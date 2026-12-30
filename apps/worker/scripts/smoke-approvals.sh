@@ -58,11 +58,15 @@ APPROVAL1="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{tr
 check "task pauses for approval" WAITING_FOR_APPROVAL "$(sql_value "SELECT status AS r FROM tasks WHERE id='$TASK1';")"
 check "approval record pending" PENDING "$(sql_value "SELECT status AS r FROM approvals WHERE id='$APPROVAL1';")"
 check "approval request event saved" 1 "$(sql_value "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$TASK1' AND event_type='APPROVAL_REQUESTED';")"
+check "waiting checkpoint persisted" 1 "$(sql_value "SELECT COUNT(*) AS r FROM tasks WHERE id='$TASK1' AND checkpoint_json LIKE '%WAITING_FOR_APPROVAL%';")"
 check "pending list contains approval" 200 "$(code -b "$JAR" "$BASE/api/approvals?status=PENDING")"
 grep -q "$APPROVAL1" "$BODY" && { echo "PASS pending list returns requested approval"; pass=$((pass+1)); } || { echo "FAIL pending list returns requested approval"; fail=$((fail+1)); }
 check "cross-origin decision blocked" 403 "$(curl -s -o "$BODY" -w '%{http_code}' -b "$JAR" -X POST -H 'Origin: http://evil.example' -H 'Content-Type: application/json' -d '{"decision":"APPROVE"}' "$BASE/api/approvals/$APPROVAL1")"
 check "owner approval recorded" 200 "$(curl -s -o "$BODY" -w '%{http_code}' -b "$JAR" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' -d '{"decision":"APPROVE","note":"Synthetic owner test approval"}' "$BASE/api/approvals/$APPROVAL1")"
 grep -q '"status":"APPROVED"' "$BODY" && { echo "PASS approval decision state returned"; pass=$((pass+1)); } || { echo "FAIL approval decision state returned"; fail=$((fail+1)); }
+grep -q '"task_status":"QUEUED"' "$BODY" && { echo "PASS approved task queued for resume"; pass=$((pass+1)); } || { echo "FAIL approved task queued for resume"; fail=$((fail+1)); }
+check "resume outbox persisted" 1 "$(sql_value "SELECT COUNT(*) AS r FROM sync_outbox WHERE entity_id='$TASK1' AND operation='DISPATCH_QUEUE';")"
+check "workflow resumed event saved" 1 "$(sql_value "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$TASK1' AND event_type='WORKFLOW_RESUMED';")"
 check "duplicate decision rejected" 409 "$(curl -s -o "$BODY" -w '%{http_code}' -b "$JAR" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' -d '{"decision":"APPROVE"}' "$BASE/api/approvals/$APPROVAL1")"
 check "decision audit event saved" 1 "$(sql_value "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$TASK1' AND event_type='APPROVAL_APPROVED';")"
 
@@ -80,6 +84,8 @@ check "third approval created" 201 "$(post_proposal "$BASE_PROPOSAL3")"
 APPROVAL3="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).approval.id||"")}catch(e){}})' < "$BODY")"
 check "owner rejection recorded" 200 "$(curl -s -o "$BODY" -w '%{http_code}' -b "$JAR" -X POST -H "Origin: $BASE" -H 'Content-Type: application/json' -d '{"decision":"REJECT","note":"Synthetic rejection test"}' "$BASE/api/approvals/$APPROVAL3")"
 check "rejection state persisted" REJECTED "$(sql_value "SELECT status AS r FROM approvals WHERE id='$APPROVAL3';")"
+check "rejected task cancelled" CANCELLED "$(sql_value "SELECT status AS r FROM tasks WHERE id='$TASK3';")"
+check "workflow cancelled event saved" 1 "$(sql_value "SELECT COUNT(*) AS r FROM task_events WHERE task_id='$TASK3' AND event_type='WORKFLOW_CANCELLED';")"
 
 echo "RESULT: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

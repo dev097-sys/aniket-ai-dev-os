@@ -1,4 +1,5 @@
 // Backend-enforced action policy and approval checks.
+import { createApprovalCheckpoint } from "./workflow.js";
 // This module never trusts an "approved" flag supplied by a client or model.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_PAYLOAD_BYTES = 3000;
@@ -182,12 +183,22 @@ export async function evaluateAction(db, proposal, now = Math.floor(Date.now() /
     expires_at: expiresAt,
     input: action.payload,
   });
+  const checkpointJson = JSON.stringify(createApprovalCheckpoint({
+    approvalId,
+    actionType: action.action_type,
+    category: action.category,
+    summary: action.summary,
+    requestedBy: action.requested_by,
+    input: action.payload,
+    requestedAt: now,
+    expiresAt,
+  }));
   const results = await db.batch([
     db.prepare(
       "UPDATE tasks " +
-      "SET status = 'WAITING_FOR_APPROVAL', lease_until = NULL, updated_at = ? " +
+      "SET status = 'WAITING_FOR_APPROVAL', checkpoint_json = ?, lease_until = NULL, updated_at = ? " +
       "WHERE id = ? AND status IN ('QUEUED', 'RUNNING', 'RETRY_PENDING')"
-    ).bind(now, action.task_id),
+    ).bind(checkpointJson, now, action.task_id),
     db.prepare(
       "INSERT INTO approvals " +
       "(id, task_id, action_type, payload_json, status, requested_at, expires_at) " +

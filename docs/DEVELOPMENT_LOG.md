@@ -169,3 +169,18 @@
 - Safety: financial and security changes blocked; destructive/external writes require owner approval; external reads remain blocked until explicitly allowlisted; client-supplied approval flags rejected. Approval is recorded but does not execute or resume the task.
 - Verification: GitHub Actions run 48333386337 passed on commit ff17f6c. All 54 Node tests passed; 129 isolated local D1/Worker smoke checks passed (auth 18, origin 4, tasks 17, memory 21, approvals 27, queue 21, recovery 21). The first run exposed a Bash quoting bug in the new smoke script; it was fixed and the corrected run passed. No live provider call, billing activation, remote migration or deployment.
 - Remaining skeleton work: workflow checkpoint/resume after approval, IndexedDB cache and sync, memory retrieval into task context, specialist agent registry, tool contracts/execution, artifacts and end-to-end orchestration.
+
+
+## Session 019 — M9 approval-driven workflow resumption
+
+- Date: 2026-12-09.
+- Branch: m9/approval-workflow-resume, targeting feat/personal-ai-os-foundation.
+- M8 PR #8 merged into the foundation branch at 11ddaf6; main remains unchanged.
+- Added a versioned approval checkpoint using the existing tasks.checkpoint_json column; no schema migration or paid service required.
+- On owner approval: task is moved back to QUEUED, approval/checkpoint/task events and a DISPATCH_QUEUE outbox row are persisted, then the existing queue is notified. Failed sends remain recoverable by the existing cron sweep.
+- On owner rejection: task is cancelled and a workflow-cancelled event is retained.
+- The resumed consumer validates checkpoint structure and rechecks approval status, action type and expiry before passing the checkpoint to the provider.
+- Safety boundary: model continuation is analysis/preparation only. There is no external action executor in this milestone, and the model is explicitly instructed not to claim any external side effect occurred.
+- Added workflow checkpoint unit tests, resumed-provider context tests, and approval API D1 smoke checks.
+- Verification: pending CI. No live Gemini request, remote D1 migration, billing activation or deployment.
+- Next: reviewed tool registry/contracts, initially internal/read-only tools, then limited write tools behind the same backend permission and approval checks.

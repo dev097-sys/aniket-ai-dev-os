@@ -2,6 +2,8 @@
 import { TASK_STATUSES } from "./tasks.js";
 import { invokeProvider, ProviderError } from "./provider-contract.mjs";
 import { createGeminiProvider } from "./gemini-provider.mjs";
+import { isApprovedForExecution } from "./permissions.js";
+import { buildApprovalResumeContext, parseWorkflowCheckpoint } from "./workflow.js";
 
 const MAX_ATTEMPTS = 5; // after this, the task FAILEDs for good
 const LEASE_SECONDS = 300; // 5-minute claim lease
@@ -47,14 +49,29 @@ async function addEvent(db, taskId, eventType, details = {}) {
 
 async function runTask(db, taskId, provider, attempt) {
   const task = await db
-    .prepare("SELECT agent_type, prompt FROM tasks WHERE id = ?")
+    .prepare("SELECT agent_type, prompt, checkpoint_json FROM tasks WHERE id = ?")
     .bind(taskId)
     .first();
   if (!task) throw new ProviderError("INVALID_REQUEST", "Task record is unavailable");
 
+  let checkpointContext;
+  if (task.checkpoint_json) {
+    const parsed = parseWorkflowCheckpoint(task.checkpoint_json);
+    if (parsed.error || !parsed.value || parsed.value.state !== "OWNER_APPROVED") {
+      throw new ProviderError("INVALID_REQUEST", "Workflow checkpoint is invalid or not approved");
+    }
+    const checkpoint = parsed.value;
+    const approved = await isApprovedForExecution(db, checkpoint.approval_id, checkpoint.action.action_type);
+    if (!approved) {
+      throw new ProviderError("INVALID_REQUEST", "Owner approval is missing, mismatched, or expired");
+    }
+    checkpointContext = buildApprovalResumeContext(checkpoint);
+  }
+
   const result = await invokeProvider(provider, {
     taskType: task.agent_type,
     prompt: task.prompt,
+    ...(checkpointContext ? { context: checkpointContext } : {}),
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     timeoutMs: MODEL_TIMEOUT_MS,
   });
