@@ -1,4 +1,7 @@
--- M17: durable idempotency receipts for offline memory operations.
+-- M17: durable operation receipts and optimistic versioning for offline memory sync.
+ALTER TABLE memories
+  ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+
 CREATE TABLE sync_operations (
   operation_id TEXT PRIMARY KEY,
   request_hash TEXT NOT NULL,
