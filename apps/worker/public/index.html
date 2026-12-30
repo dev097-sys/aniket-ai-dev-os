@@ -156,6 +156,7 @@
           <button id="artifact-refresh" class="secondary">Refresh artifacts</button>
         </div>
         <p class="muted">Save and export bounded text, Markdown and JSON artifacts. Binary uploads and object storage are not enabled.</p>
+        <input id="artifact-edit-id" type="hidden">
         <label for="artifact-name">Artifact name</label>
         <input id="artifact-name" maxlength="120" placeholder="e.g. research-summary.md">
         <label for="artifact-type">Format</label>
@@ -179,6 +180,8 @@
         <p class="muted">Quality checks are deterministic completeness and integrity checks. They do not prove factual correctness.</p>
         <p id="diagnostics-msg" class="muted"></p>
         <div id="diagnostics"></div>
+        <h3>Specialist agent runs</h3>
+        <div id="agent-runs"></div>
         <div id="evaluations"></div>
       </section>
 
