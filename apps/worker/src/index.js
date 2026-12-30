@@ -27,6 +27,8 @@ import { listToolCapabilities } from "./tool-registry.js";
 import { handleMemorySyncRoute } from "./sync.js";
 import { handleArtifactsRoute } from "./artifacts.js";
 import { handleAgentsRoute } from "./agents.js";
+import { handleEvaluationsRoute } from "./evaluations.js";
+import { getDiagnostics } from "./diagnostics.js";
 
 const MAX_PASSWORD_LENGTH = 256;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -172,6 +174,15 @@ export default {
 
       if (path === "/api/agents" || path.startsWith("/api/agents/")) {
         return await handleAgentsRoute(request, env, url);
+      }
+
+      if (path === "/api/evaluations" || path.startsWith("/api/evaluations/")) {
+        return await handleEvaluationsRoute(request, env, url);
+      }
+
+      if (path === "/api/diagnostics") {
+        if (request.method !== "GET") return methodNotAllowed("GET");
+        return json({ diagnostics: await getDiagnostics(env.aniket_ai_os_db) });
       }
 
       if (path === "/api/plans" || path.startsWith("/api/plans/")) {
