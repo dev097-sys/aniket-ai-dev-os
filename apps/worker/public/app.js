@@ -24,6 +24,7 @@ function showApp() {
   $('#app').hidden = false;
   refresh();
   refreshSecuritySessions();
+  refreshAgents();
   if (!timer) timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
 }
 
@@ -622,6 +623,7 @@ function renderMemories(rows) {
 
 async function refreshMemories() {
   let rows;
+  if (navigator.onLine) await syncPendingMemoryOps();
   if (navigator.onLine) {
     const params = new URLSearchParams({ limit: '50' });
     if ($('#memory-search').value.trim()) params.set('q', $('#memory-search').value.trim());
@@ -646,7 +648,6 @@ async function refreshMemories() {
   }
   renderMemories(rows);
   await updateMemoryConnection();
-  if (navigator.onLine) await syncPendingMemoryOps();
 }
 
 function clearMemoryForm() {
@@ -755,6 +756,16 @@ async function renderMemoryConflicts() {
         await refreshMemories();
       });
       actions.append(keepLocal);
+    }
+    if (conflict.operation.action === 'DELETE' && conflict.server_memory) {
+      const confirmDelete = el('button', 'Confirm delete newer version', 'secondary');
+      confirmDelete.addEventListener('click', async () => {
+        await enqueueMemoryDelete(conflict.server_memory);
+        await idbDelete('sync_conflicts', conflict.operation_id);
+        await syncPendingMemoryOps();
+        await refreshMemories();
+      });
+      actions.append(confirmDelete);
     }
     card.append(actions);
     list.append(card);
