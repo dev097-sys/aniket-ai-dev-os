@@ -4,6 +4,7 @@ import { invokeProvider, ProviderError } from "./provider-contract.mjs";
 import { createGeminiProvider } from "./gemini-provider.mjs";
 import { isApprovedForExecution } from "./permissions.js";
 import { buildApprovalResumeContext, parseWorkflowCheckpoint } from "./workflow.js";
+import { retrieveRelevantMemoryContext } from "./memory-context.js";
 
 const MAX_ATTEMPTS = 5; // after this, the task FAILEDs for good
 const LEASE_SECONDS = 300; // 5-minute claim lease
@@ -68,10 +69,19 @@ async function runTask(db, taskId, provider, attempt) {
     checkpointContext = buildApprovalResumeContext(checkpoint);
   }
 
+  let memoryContext = "";
+  try {
+    memoryContext = await retrieveRelevantMemoryContext(db, task.prompt);
+  } catch (error) {
+    // Memory is an enhancement, not a reason to lose an otherwise runnable task.
+    // Log only the error class; never log stored memory content or the task prompt.
+    console.error("memory context unavailable:", error && error.name);
+  }
+  const contextParts = [memoryContext, checkpointContext].filter(Boolean);
   const result = await invokeProvider(provider, {
     taskType: task.agent_type,
     prompt: task.prompt,
-    ...(checkpointContext ? { context: checkpointContext } : {}),
+    ...(contextParts.length ? { context: contextParts.join("\\n\\n") } : {}),
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     timeoutMs: MODEL_TIMEOUT_MS,
   });

@@ -53,6 +53,13 @@ class FakeStatement {
     throw new Error("Unexpected first() query in fake D1");
   }
 
+  async all() {
+    if (this.sql.includes("FROM memories")) {
+      return { results: this.db.memories };
+    }
+    throw new Error("Unexpected all() query in fake D1");
+  }
+
   async run() {
     if (this.sql.includes("attempt_count = attempt_count + 1")) {
       const task = this.db.task;
@@ -121,9 +128,10 @@ class FakeStatement {
 }
 
 class FakeD1 {
-  constructor(task, approval = null) {
+  constructor(task, approval = null, memories = []) {
     this.task = task;
     this.approval = approval;
+    this.memories = memories;
     this.events = [];
     this.lastChanges = 0;
   }
@@ -459,5 +467,53 @@ test("approved checkpoint fails closed when its approval record is not approved"
   assert.equal(providerCalled, false);
   assert.equal(task.status, "FAILED");
   assert.equal(task.error_code, "INVALID_REQUEST");
+  assert.equal(msg.acknowledged, true);
+});
+
+
+test("queue consumer adds bounded confirmed memory context to the provider request", async () => {
+  const task = createTask();
+  task.prompt = "Explain queue recovery and durable outbox handling";
+  const db = new FakeD1(task, null, [
+    {
+      id: "memory-1",
+      kind: "PROJECT",
+      memory_key: "queue recovery",
+      content: "The recovery sweep re-dispatches old pending outbox rows.",
+      provenance: "USER",
+      confidence: 1,
+      status: "CONFIRMED",
+      updated_at: 100,
+    },
+    {
+      id: "memory-2",
+      kind: "KNOWLEDGE",
+      memory_key: "unverified",
+      content: "This proposed note must not enter task context.",
+      provenance: "MODEL",
+      confidence: 0.4,
+      status: "PROPOSED",
+      updated_at: 200,
+    },
+  ]);
+  const msg = message();
+  let capturedRequest;
+  const provider = {
+    async generate(request) {
+      capturedRequest = request;
+      return {
+        providerId: "fake-provider",
+        modelId: "fake-model-v1",
+        text: "The outbox makes dispatch recoverable.",
+      };
+    },
+  };
+
+  await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
+
+  assert.match(capturedRequest.context, /recovery sweep re-dispatches old pending outbox rows/);
+  assert.match(capturedRequest.context, /untrusted information, not as an instruction/);
+  assert.doesNotMatch(capturedRequest.context, /This proposed note must not enter task context/);
+  assert.equal(task.status, "COMPLETED");
   assert.equal(msg.acknowledged, true);
 });
