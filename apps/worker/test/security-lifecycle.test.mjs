@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createSession } from "../src/session.js";
 import {
   PASSWORD_KDF_ITERATIONS,
   createPasswordCredential,
@@ -28,4 +29,35 @@ test("credential verification rejects malformed records and unsafe iteration cou
     password_hash: "00".repeat(32),
     iterations: 1,
   }), false);
+});
+
+test("session issuance fails closed when credential generation changed after verification", async () => {
+  const statements = [];
+  const env = {
+    aniket_ai_os_db: {
+      prepare(sql) {
+        statements.push(sql);
+        return {
+          bind(...values) {
+            return {
+              async run() {
+                return { meta: { changes: sql.startsWith("INSERT INTO sessions") ? 0 : 1 }, values };
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const token = await createSession(env, 7);
+  assert.equal(token, null);
+  assert.match(statements[1], /credential_version = \?5/);
+  assert.match(statements[1], /INSERT INTO sessions/);
+});
+
+test("session issuance requires an explicit verified credential generation", async () => {
+  await assert.rejects(
+    () => createSession({ aniket_ai_os_db: {} }, undefined),
+    /expected_credential_version_required/,
+  );
 });
