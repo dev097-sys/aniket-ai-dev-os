@@ -842,6 +842,7 @@ async function refreshArtifacts() {
 
 function clearArtifactForm() {
   $('#artifact-edit-id').value = '';
+  $('#artifact-base-version').value = '';
   $('#artifact-name').value = '';
   $('#artifact-type').value = 'text/markdown';
   $('#artifact-content').value = '';
@@ -854,6 +855,7 @@ async function editArtifact(id) {
     if (!r.ok) { $('#artifact-msg').textContent = 'Could not load artifact.'; return; }
     const item = r.data.artifact;
     $('#artifact-edit-id').value = item.id;
+    $('#artifact-base-version').value = item.version;
     $('#artifact-name').value = item.name;
     $('#artifact-type').value = item.media_type;
     $('#artifact-content').value = item.content;
@@ -867,7 +869,8 @@ async function saveArtifact() {
   const payload = {
     name: $('#artifact-name').value.trim(),
     media_type: $('#artifact-type').value,
-    content: $('#artifact-content').value
+    content: $('#artifact-content').value,
+    ...(id ? { expected_version: Number($('#artifact-base-version').value) } : {})
   };
   if (!payload.name || !payload.content) { $('#artifact-msg').textContent = 'Name and content are required.'; return; }
   $('#artifact-save').disabled = true;
