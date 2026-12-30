@@ -11,11 +11,11 @@ Work proceeds on feature branches, is reviewed and tested, and is merged into `f
 | M13 | Typed server-owned capability registry | Merged in PR #12; three read-only tools enabled |
 | M14 | Deterministic, persistent bounded plan API | Merged in PR #12; explicit step proposals only |
 | M15 | Lease-guarded read-only internal executor | Merged in PR #12; no shell or external side effects |
-| M16 | Memory review, edit, delete, revision and paginated export | Merged in PR #14; exact-head CI passed; post-merge check pending |
-| M17 | IndexedDB offline memory cache, idempotent queue, revision conflicts | Merged in PR #14; memory-only; exact-head CI passed; post-merge check pending |
+| M16 | Memory review, edit, delete, revision and paginated export | Merged in PR #14; exact-head CI passed; post-merge integration CI passed |
+| M17 | IndexedDB offline memory cache, idempotent queue, revision conflicts | Merged in PR #14; memory-only; exact-head CI passed; post-merge integration CI passed |
 | M18 | Bounded D1 text/Markdown/JSON artifact workspace | Merged in PR #14; 500-item / 25 MiB aggregate cap; exact-head CI passed |
 | M19 | Server-owned research/study/coding/general specialist roles | Merged in PR #14; one specialist per task, no tool grants; exact-head CI passed |
-| M20 | Deterministic task checks, aggregate diagnostics, local backup verifier and release hygiene | Merged in PR #14; synthetic restore tests; exact-head CI passed; post-merge check pending |
+| M20 | Deterministic task checks, aggregate diagnostics, local backup verifier and release hygiene | Merged in PR #14; synthetic restore tests; exact-head CI passed; post-merge integration CI passed |
 
 ## M16–M20 acceptance boundaries
 
