@@ -21,7 +21,7 @@ async function getPlan(db, id) {
   ).bind(id).first();
   if (!plan) return null;
   const result = await db.prepare(
-    "SELECT id, step_order, tool_id, input_json, depends_on_json, status, result_json, error_code, created_at, started_at, completed_at " +
+    "SELECT id, step_key, step_order, tool_id, input_json, depends_on_json, status, result_json, error_code, created_at, started_at, completed_at " +
     "FROM plan_steps WHERE plan_id = ? ORDER BY step_order ASC",
   ).bind(id).all();
   return {
@@ -36,7 +36,7 @@ async function getPlan(db, id) {
     completed_at: plan.completed_at,
     failure_code: plan.failure_code,
     steps: (result.results || []).map((step) => ({
-      id: step.id,
+      id: step.step_key,
       step_order: step.step_order,
       tool_id: step.tool_id,
       input: parseJson(step.input_json, {}),
@@ -71,11 +71,12 @@ async function createPlan(request, env) {
   for (let index = 0; index < plan.steps.length; index++) {
     const step = plan.steps[index];
     statements.push(db.prepare(
-      "INSERT INTO plan_steps (id, plan_id, step_order, tool_id, input_json, depends_on_json, status, created_at) " +
-      "VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'PENDING', ?7)",
+      "INSERT INTO plan_steps (id, plan_id, step_key, step_order, tool_id, input_json, depends_on_json, status, created_at) " +
+      "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'PENDING', ?8)",
     ).bind(
       crypto.randomUUID(),
       planId,
+      step.step_id,
       index + 1,
       step.tool_id,
       JSON.stringify(step.input),
