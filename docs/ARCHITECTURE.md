@@ -1,40 +1,25 @@
-# Architecture
+## Authentication and session lifecycle (M4/M12; CI/local validation pending for M12)
 
-This file records design decisions as they are implemented. Anything marked "not yet" is not built. Evidence for each milestone is in `DEVELOPMENT_LOG.md`.
+**Owner model.** One owner and one shared password. There are no user accounts, roles or self-service reset.
 
-## Authentication policy (M4, verified locally only)
+**Secret.** The password is the Worker secret `APP_PASSWORD`. Locally it lives in git-ignored `apps/worker/.dev.vars`. It must never appear in source, logs, browser code or chat. Use a unique, randomly generated value of at least 32 characters and store it in a password manager.
 
-**Owner model.** One owner and one shared password. There are no user accounts, roles or password reset.
+**Login.** `POST /api/login` accepts a JSON password with a 1,024-byte body limit and a 256-character password limit. The current compatibility implementation compares SHA-256 digests using a fixed-length loop. A slow server-side KDF is intentionally not added: Workers Free currently allows 10 ms CPU per request, so high-iteration PBKDF2 would risk making free-tier authentication unreliable. The password remains a server-side secret and is not stored in D1. The login route retains five failures per 15 minutes per IP bucket; this app-level throttle does not replace edge rate limiting for a public deployment.
 
-**Secret.** The password is the Worker secret `APP_PASSWORD`. Locally it lives in `apps/worker/.dev.vars`, which is git-ignored. The production secret is not yet set (`wrangler secret put APP_PASSWORD`, needs a deployed Worker). It must never appear in source, logs, browser code or chat.
+**Sessions.** A session token contains 32 random bytes (64 hex characters); only SHA-256(token) is stored. Sessions expire after seven days. Migration 0007 adds `auth_state.credential_version` and stores that generation on each new session. Session validation requires the session generation to equal the current owner generation. New session insertion is conditional on the generation verified before password comparison; if global revocation races a login, the insert affects zero rows and no session is issued.
 
-**Login.** `POST /api/login` with a JSON body `{"password": "..."}`. The body is limited to 1024 bytes and the password to 256 characters. The password is checked by comparing SHA-256 digests in a fixed-length loop.
+**Session controls.**
+- `GET /api/security/sessions` returns up to 50 unexpired session records, with the current session marked.
+- `POST /api/security/sessions/revoke-all` atomically advances the generation, deletes all session rows and expires the current cookie.
+- `POST /api/logout` revokes only the current cookie's session.
 
-**Sessions.** A session token is 32 random bytes (64 hex characters). Only the SHA-256 hash is stored in `sessions.token_hash`; the raw token exists only in the cookie. A session lasts 7 days (604800 seconds). Expired rows are purged when a new session is created. Logout deletes the row and expires the cookie. To end every session at once, delete the rows in `sessions`.
+**Password rotation.** The application cannot rewrite a Cloudflare Worker secret. The owner must update `APP_PASSWORD` through Cloudflare's secret controls (or the interactive `wrangler secret put APP_PASSWORD` command), which publishes a new Worker version. After the new version is active, sign in with the new password and call the revoke-all endpoint to invalidate sessions from every device. This is an operator-run procedure; it is not an in-app password change feature, and no secret rotation was run as part of this milestone.
 
-**Cookie.** Name `session`; `Path=/; HttpOnly; SameSite=Strict; Max-Age=604800`. `Secure` is added when the request is HTTPS. The `Secure` flag has not yet been verified on a deployed HTTPS URL.
+**Cookie.** Name `session`; `Path=/; HttpOnly; SameSite=Strict; Max-Age=604800`. `Secure` is added for HTTPS requests. Production HTTPS cookie behaviour has not been verified because the Worker has not been deployed in this work.
 
-**Login throttling.** After 5 failed attempts within 15 minutes, further attempts return 429 with `Retry-After` (even with the correct password). The counter is keyed by HMAC-SHA256 of `"ip:" + CF-Connecting-IP`, using `APP_PASSWORD` as the key, so raw IP addresses are never stored. A successful login clears the counter. Malformed requests are not counted. Locally there is no client IP, so all local requests share one bucket.
+**Origin check.** Every state-changing request (any method other than GET, HEAD or OPTIONS) to `/api/*` must send an Origin equal to the Worker's own origin or the configured local-only preview origin.
 
-**Origin check.** Every state-changing request (any method other than GET, HEAD or OPTIONS) to `/api/*` must send an `Origin` header equal to the Worker's own origin, otherwise it gets 403. No CORS headers are sent.
-
-**Routes.**
-
-| Route | Method | Access |
-|---|---|---|
-| `/api/health` | any | Public; returns `{"ok":true}` only |
-| `/api/login` | POST | Public, throttled, Origin-checked |
-| `/api/logout` | POST | Origin-checked; works with or without a session |
-| `/api/me` | GET | Valid session required |
-| any other `/api/*` | any | Private by default: 401 without a session, 404 with one until the route exists |
-
-**Responses.** Auth responses carry `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Errors are generic JSON. Only the error name is logged; passwords, cookies and hashes are never logged. If `APP_PASSWORD` or the database binding is missing, `/api/*` (except health) fails closed with 500.
-
-**Static assets.** Files in `apps/worker/public` are public by design. The placeholder dashboard holds no private data. A future dashboard must load private data only through `/api/*`, and only after `/api/me` succeeds.
-
-**Known limits.** Single owner only. No password-change tool beyond replacing the secret; changing the secret does not end existing sessions. Local throttling shares one bucket. The `Secure` cookie flag and production secret are pending deployment (M10).
-
-**Local preview origin.** `ALLOWED_ORIGIN` is an optional variable that lets one extra origin pass the Origin check, so the dashboard works through Cloud Shell Web Preview. It is read only from the git-ignored `.dev.vars` and must NEVER be set in production (`wrangler.toml` vars or secrets). Exact match only, so lookalike origins are rejected. When it is unset, only the request's own origin is accepted. Covered by `scripts/smoke-origin.sh`, which skips itself when the variable is unset.
+**Important limits.** This remains a single-owner prototype with SHA-256 password comparison, not a multi-user identity platform. The login throttle is per-IP and should be complemented by Cloudflare edge rate limiting before public exposure. Use a high-entropy random secret. Production deployment, live secret configuration and remote D1 migration remain unverified.
 
 ## Task model (M5/M6; schema, routes, consumer and recovery implemented; deployment not verified)
 
@@ -136,7 +121,7 @@ POST /api/approvals evaluates a proposed action. GET /api/approvals lists owner-
 
 Caller-supplied approved flags and approval tokens are rejected. The internal isApprovedForExecution guard checks the persisted decision, exact action type and expiry; a future tool executor must call it immediately before a side effect. Approval does not itself execute an action.
 
-Not yet built: resuming a paused workflow from a saved checkpoint after approval; external tool execution; agent registry; browser IndexedDB memory cache/offline sync; project/artifact UI. The current dashboard can review and decide approvals, but a task remains WAITING_FOR_APPROVAL until workflow-resume support is implemented. No new paid service or orchestration dependency is introduced.
+Not yet built: external side-effect execution, specialist agents/orchestrator, browser IndexedDB memory cache/offline sync, project/artifact UI. The M15 executor only runs explicitly registered internal read tools; it does not execute an approved email, deletion or other external write. No new paid service or orchestration dependency is introduced.
 
 
 ## Approval-driven workflow resumption (M9; local D1/Worker tested)
@@ -155,3 +140,36 @@ Before a task is sent to the model provider, the Worker extracts at most eight u
 Memory records are explicitly labelled as untrusted reference data. The provider is instructed not to follow commands embedded in memory and to prefer the current task and system safety rules. Proposed, unknown, superseded, and rejected memories are excluded. If memory retrieval fails, the task continues without memory context; the failure log contains only the error class, never the prompt or memory contents.
 
 This is retrieval assistance, not a guarantee of factual correctness. The system does not yet provide owner-facing memory editing/version history, IndexedDB offline sync, semantic embeddings, or a complete memory review interface.
+
+
+## Typed capability registry (M13; implementation pending CI)
+
+`src/tool-registry.js` defines a static server-owned capability manifest. A caller may select a registered tool ID but cannot add a handler, widen a schema, change its permission category or submit trusted approval metadata. Each definition names an owner, version, capability, strict input/output shape, input/output byte limits, and whether it has side effects or network access.
+
+The initial enabled tools are limited to:
+- `tasks.list` — bounded task metadata;
+- `tasks.get` — one task with a bounded output preview;
+- `memories.search` — literal search over CONFIRMED memories only.
+
+All three are read-only and do not access external networks. `GET /api/tools` exposes the authenticated manifest. No shell, arbitrary code, open URL, write or financial tool is registered.
+
+## Deterministic plan schema (M14; implementation pending CI)
+
+`src/planner.js` validates a goal and an explicit ordered step list. Each step references a tool ID and schema-checked input. Dependencies may refer only to earlier steps, so forward references and dependency cycles are rejected. Only registered, enabled, internal read-only tools are accepted.
+
+The current plan ceilings are 12 steps, 16,000 aggregate input bytes, 48,000 estimated output bytes and 120 seconds of execution time. These are validation budgets, not a claim of unlimited runtime. The plan API is authenticated:
+- `POST /api/plans` validates and persists;
+- `GET /api/plans` lists up to 20;
+- `GET /api/plans/:id` returns dependencies, status and stored step results;
+- `POST /api/plans/:id/run` runs a validated plan;
+- `POST /api/plans/:id/cancel` cancels READY or PAUSED plans.
+
+Migration 0008 adds plans, plan_steps (with stable step keys) and plan_events. There is not yet a natural-language-to-plan generator or visual plan editor; the caller supplies explicit steps.
+
+## Bounded internal executor (M15; implementation pending CI)
+
+`src/tool-executor.js` performs only the three handlers in the M13 registry. It revalidates tool identity and input at execution time, uses parameterized D1 queries, escapes LIKE wildcards for memory search, filters memories to CONFIRMED and enforces per-tool output sizes. The executor does not accept model-generated SQL or arbitrary code.
+
+A plan uses a D1 lease to prevent concurrent runs, records each step's state and result, pauses safely on failure or budget exhaustion, and supports replay of a completed plan without redoing its reads. Since all currently registered capabilities are reads, a stale RUNNING step can be retried without duplicating an external side effect.
+
+This is not a general-purpose executor. There is no shell, filesystem write, unrestricted network, email, external write, financial action or security-change capability. Owner approval records do not expand this allowlist. External side effects remain a separate future milestone requiring new threat modelling and immediate approval rechecks.

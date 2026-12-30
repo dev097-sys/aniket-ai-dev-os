@@ -11,15 +11,19 @@ import {
   clearLoginFailures,
   createSession,
   destroySession,
+  listSessions,
   loginBlockedFor,
   recordLoginFailure,
   requireSession,
+  revokeAllSessions,
 } from "./session.js";
 import { handleTasksRoute } from "./tasks.js";
 import { handleMemoriesRoute } from "./memories.js";
 import { handleApprovalsRoute } from "./approvals.js";
 import { handleTaskQueue } from "./consumer.js";
 import { sweepTasks } from "./sweep.js";
+import { handlePlansRoute } from "./plans.js";
+import { listToolCapabilities } from "./tool-registry.js";
 
 const MAX_PASSWORD_LENGTH = 256;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -28,9 +32,23 @@ function methodNotAllowed(allow) {
   return json({ error: "method_not_allowed" }, 405, { Allow: allow });
 }
 
+async function authenticateOwnerPassword(password, env) {
+  const db = env.aniket_ai_os_db;
+  const state = await db.prepare(
+    "SELECT credential_version FROM auth_state WHERE id = 'owner'",
+  ).first();
+  const credentialVersion = Number(state?.credential_version);
+  if (!Number.isSafeInteger(credentialVersion) || credentialVersion < 1) {
+    throw new Error("auth_state_missing");
+  }
+  const authenticated = await passwordMatches(password, env.APP_PASSWORD);
+  return authenticated ? { authenticated: true, credentialVersion } : { authenticated: false };
+}
+
 async function handleLogin(request, env, url) {
   if (request.method !== "POST") return methodNotAllowed("POST");
 
+  if (!env.APP_PASSWORD) return json({ error: "server_misconfigured" }, 500);
   const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
   const ipHash = await hmacHex(env.APP_PASSWORD, "ip:" + clientIp);
 
@@ -52,13 +70,17 @@ async function handleLogin(request, env, url) {
     return json({ error: "bad_request" }, 400);
   }
 
-  if (!(await passwordMatches(password, env.APP_PASSWORD))) {
+  const authentication = await authenticateOwnerPassword(password, env);
+  if (!authentication.authenticated) {
     await recordLoginFailure(env, ipHash);
     return json({ error: "invalid_credentials" }, 401);
   }
 
   await clearLoginFailures(env, ipHash);
-  const token = await createSession(env);
+  const token = await createSession(env, authentication.credentialVersion);
+  if (!token) {
+    return json({ error: "credential_changed_retry_login" }, 409);
+  }
   return json({ authenticated: true }, 200, {
     "Set-Cookie": buildSessionCookie(token, url, SESSION_TTL_SECONDS),
   });
@@ -68,6 +90,22 @@ async function handleLogout(request, env, url) {
   if (request.method !== "POST") return methodNotAllowed("POST");
   await destroySession(request, env);
   return json({ authenticated: false }, 200, {
+    "Set-Cookie": buildSessionCookie("", url, 0),
+  });
+}
+
+async function handleSecuritySessions(request, env, url) {
+  if (request.method === "GET") {
+    const sessions = await listSessions(request, env);
+    return json({ sessions, count: sessions.length, limit: 50 });
+  }
+  return methodNotAllowed("GET");
+}
+
+async function handleRevokeAllSessions(request, env, url) {
+  if (request.method !== "POST") return methodNotAllowed("POST");
+  await revokeAllSessions(env);
+  return json({ authenticated: false, sessions_revoked: true }, 200, {
     "Set-Cookie": buildSessionCookie("", url, 0),
   });
 }
@@ -94,7 +132,7 @@ export default {
     }
 
     // Fail closed if the secret or database binding is missing.
-    if (!env.APP_PASSWORD || !env.aniket_ai_os_db) {
+    if (!env.aniket_ai_os_db) {
       return json({ error: "server_misconfigured" }, 500);
     }
 
@@ -115,6 +153,18 @@ export default {
         if (request.method !== "GET") return methodNotAllowed("GET");
         return json({ authenticated: true });
       }
+
+      if (path === "/api/tools") {
+        if (request.method !== "GET") return methodNotAllowed("GET");
+        return json({ capabilities: listToolCapabilities() });
+      }
+
+      if (path === "/api/plans" || path.startsWith("/api/plans/")) {
+        return await handlePlansRoute(request, env, url);
+      }
+
+      if (path === "/api/security/sessions") return await handleSecuritySessions(request, env, url);
+      if (path === "/api/security/sessions/revoke-all") return await handleRevokeAllSessions(request, env, url);
 
       if (path === "/api/tasks" || path.startsWith("/api/tasks/")) {
         return await handleTasksRoute(request, env, path);
