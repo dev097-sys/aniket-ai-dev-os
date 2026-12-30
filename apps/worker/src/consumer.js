@@ -51,7 +51,6 @@ async function addEvent(db, taskId, eventType, details = {}) {
 
 async function setAgentRunStatus(db, taskId, status, details = {}) {
   const now = nowSec();
-  const terminal = status === "COMPLETED" || status === "FAILED";
   await db.batch([
     db.prepare(
       "UPDATE agent_runs SET status = ?, started_at = CASE WHEN ? = 'RUNNING' THEN COALESCE(started_at, ?) ELSE started_at END, completed_at = CASE WHEN ? IN ('COMPLETED', 'FAILED') THEN ? ELSE completed_at END, updated_at = ? WHERE task_id = ?",
