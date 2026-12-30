@@ -119,10 +119,7 @@ async function createArtifact(request, env) {
       "INSERT INTO artifact_events (id, artifact_id, event_type, details_json, created_at) VALUES (?, ?, 'CREATED', ?, ?)",
     ).bind(crypto.randomUUID(), id, JSON.stringify({ version: 1, media_type: artifact.media_type }), now),
   ]);
-  return getArtifact(id, env.aniket_ai_os_db).then(async (response) => {
-    const saved = await env.aniket_ai_os_db.prepare("SELECT id FROM artifacts WHERE id = ?").bind(id).first();
-    return saved ? json({ id, created: true }, 201) : response;
-  });
+  return json({ id, created: true, version: 1, content_sha256: digest }, 201);
 }
 
 async function updateArtifact(request, id, db) {
@@ -133,16 +130,25 @@ async function updateArtifact(request, id, db) {
   if (body.error === "too_large") return json({ error: "payload_too_large" }, 413);
   if (body.error) return json({ error: "bad_request" }, 400);
   if (!body.data || typeof body.data !== "object" || Array.isArray(body.data) ||
-      !Object.keys(body.data).length || Object.keys(body.data).some((key) => !FIELDS.has(key))) {
+      !Object.keys(body.data).length ||
+      Object.keys(body.data).some((key) => key !== "expected_version" && !FIELDS.has(key))) {
     return json({ error: "invalid_request" }, 400);
   }
+  const expectedVersion = body.data.expected_version;
+  if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+    return json({ error: "expected_version_required" }, 400);
+  }
+  if (Number(existing.version) !== expectedVersion) {
+    return json({ error: "version_conflict", server_version: existing.version }, 409);
+  }
+  const patch = Object.fromEntries(Object.entries(body.data).filter(([key]) => key !== "expected_version"));
   const checked = validateArtifactInput({
     name: existing.name,
     media_type: existing.media_type,
     content: existing.content,
     project_id: existing.project_id,
     task_id: existing.task_id,
-    ...body.data,
+    ...patch,
   });
   if (checked.error) return json({ error: checked.error }, 400);
   const artifact = checked.value;
@@ -151,16 +157,18 @@ async function updateArtifact(request, id, db) {
   const now = Math.floor(Date.now() / 1000);
   const digest = await sha256Hex(artifact.content);
   const version = Number(existing.version) + 1;
-  await db.batch([
-    db.prepare(
-      `UPDATE artifacts SET project_id = ?, task_id = ?, name = ?, media_type = ?, content = ?,
-       content_sha256 = ?, version = ?, updated_at = ? WHERE id = ?`,
-    ).bind(artifact.project_id, artifact.task_id, artifact.name, artifact.media_type,
-      artifact.content, digest, version, now, id),
-    db.prepare(
-      "INSERT INTO artifact_events (id, artifact_id, event_type, details_json, created_at) VALUES (?, ?, 'UPDATED', ?, ?)",
-    ).bind(crypto.randomUUID(), id, JSON.stringify({ version, media_type: artifact.media_type }), now),
-  ]);
+  const updated = await db.prepare(
+    `UPDATE artifacts SET project_id = ?, task_id = ?, name = ?, media_type = ?, content = ?,
+     content_sha256 = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
+  ).bind(artifact.project_id, artifact.task_id, artifact.name, artifact.media_type,
+    artifact.content, digest, now, id, expectedVersion).run();
+  if (updated.meta?.changes !== 1) {
+    const current = await db.prepare("SELECT version FROM artifacts WHERE id = ?").bind(id).first();
+    return json({ error: "version_conflict", server_version: current?.version ?? null }, 409);
+  }
+  await db.prepare(
+    "INSERT INTO artifact_events (id, artifact_id, event_type, details_json, created_at) VALUES (?, ?, 'UPDATED', ?, ?)",
+  ).bind(crypto.randomUUID(), id, JSON.stringify({ version, media_type: artifact.media_type }), now).run();
   return getArtifact(id, db);
 }
 
