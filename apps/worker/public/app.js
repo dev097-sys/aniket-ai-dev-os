@@ -3,6 +3,8 @@ const $ = (s) => document.querySelector(s);
 let timer = null;
 const openIds = new Set();
 const openPlanIds = new Set();
+const MAX_PENDING_MEMORY_OPS = 100;
+const MAX_PENDING_MEMORY_BYTES = 2 * 1024 * 1024;
 
 function fmt(sec) { return sec ? new Date(sec * 1000).toLocaleString() : '-'; }
 function cls(s) { return 's-' + String(s || '').replace(/[^A-Z_]/g, ''); }
@@ -445,13 +447,20 @@ function memoryPayload(memory) {
   };
 }
 
+function checkPendingMemoryCapacity(remaining, operation) {
+  const candidate = remaining.concat([operation]);
+  const bytes = new TextEncoder().encode(JSON.stringify(candidate)).byteLength;
+  if (candidate.length > MAX_PENDING_MEMORY_OPS || bytes > MAX_PENDING_MEMORY_BYTES) {
+    throw new Error('offline_queue_limit_reached');
+  }
+}
+
 async function enqueueMemoryUpsert(memory, baseVersion) {
   const pending = await idbAll('pending_ops');
   const previous = pending.filter((item) => item.memory_id === memory.id);
   let originalBase = baseVersion === undefined ? null : baseVersion;
   for (const item of previous) {
     if (item.base_version !== undefined) originalBase = item.base_version;
-    await idbDelete('pending_ops', item.operation_id);
   }
   const operation = {
     operation_id: crypto.randomUUID(),
@@ -461,6 +470,8 @@ async function enqueueMemoryUpsert(memory, baseVersion) {
     memory: memoryPayload(memory),
     created_at: Math.floor(Date.now() / 1000)
   };
+  checkPendingMemoryCapacity(pending.filter((item) => item.memory_id !== memory.id), operation);
+  for (const item of previous) await idbDelete('pending_ops', item.operation_id);
   await idbPut('pending_ops', operation);
   await idbPut('memory_cache', memory);
   return operation;
@@ -477,7 +488,6 @@ async function enqueueMemoryDelete(memory) {
   let baseVersion = memory.version;
   for (const item of previous) {
     if (item.base_version !== undefined) baseVersion = item.base_version;
-    await idbDelete('pending_ops', item.operation_id);
   }
   const operation = {
     operation_id: crypto.randomUUID(),
@@ -486,6 +496,8 @@ async function enqueueMemoryDelete(memory) {
     base_version: baseVersion,
     created_at: Math.floor(Date.now() / 1000)
   };
+  checkPendingMemoryCapacity(pending.filter((item) => item.memory_id !== memory.id), operation);
+  for (const item of previous) await idbDelete('pending_ops', item.operation_id);
   await idbPut('pending_ops', operation);
   await idbDelete('memory_cache', memory.id);
   return operation;
