@@ -40,6 +40,14 @@ jobs:
           npm install --global wrangler@4.169.1
           wrangler --version
 
+      - name: Run source and release hygiene checks
+        working-directory: apps/worker
+        run: bash scripts/release-check.sh
+
+      - name: Test local backup restore verifier
+        working-directory: apps/worker
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
       - name: Check dashboard JavaScript syntax
         run: node --check apps/worker/public/app.js
       - name: Run provider contract unit tests
