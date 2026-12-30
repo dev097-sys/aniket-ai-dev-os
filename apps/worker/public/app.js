@@ -2,6 +2,7 @@
 const $ = (s) => document.querySelector(s);
 let timer = null;
 const openIds = new Set();
+const openPlanIds = new Set();
 
 function fmt(sec) { return sec ? new Date(sec * 1000).toLocaleString() : '-'; }
 function cls(s) { return 's-' + String(s || '').replace(/[^A-Z_]/g, ''); }
@@ -83,6 +84,7 @@ async function refresh() {
     $('#list-msg').textContent = 'Updated ' + new Date().toLocaleTimeString();
     renderTasks(r.data.tasks || []);
     await refreshApprovals();
+    await refreshPlans();
   } catch (e) { if (e.message !== 'unauthenticated') $('#list-msg').textContent = 'Network error; will retry.'; }
 }
 
@@ -154,6 +156,217 @@ async function decideApproval(id, decision, approveButton, rejectButton) {
   }
 }
 
+
+async function refreshPlans() {
+  try {
+    const r = await api('/api/plans?limit=10');
+    if (!r.ok) {
+      $('#plan-msg').textContent = 'Could not load plans (HTTP ' + r.status + ').';
+      return;
+    }
+    renderPlans(r.data.plans || []);
+  } catch (e) {
+    if (e.message !== 'unauthenticated') $('#plan-msg').textContent = 'Could not load plans; will retry.';
+  }
+}
+
+async function loadPlanDetail(id, box) {
+  try {
+    const r = await api('/api/plans/' + encodeURIComponent(id));
+    if (!r.ok) {
+      box.textContent = 'Could not load plan details (HTTP ' + r.status + ').';
+      return;
+    }
+    const plan = r.data.plan;
+    box.replaceChildren();
+    box.append(el('p', 'Goal: ' + plan.goal, 'muted'));
+    box.append(el('p', 'Budget: ' + plan.budget.max_steps + ' steps · ' +
+      plan.budget.max_input_bytes + ' input bytes · ' + plan.budget.max_output_bytes +
+      ' output bytes · ' + plan.budget.max_execution_seconds + ' seconds', 'muted'));
+    for (const step of plan.steps || []) {
+      const item = el('article', undefined, 'plan-step');
+      item.append(el('div', step.step_order + '. ' + step.id + ' — ' + step.tool_id + ' — ' + step.status, 'plan-step-title'));
+      if ((step.depends_on || []).length) item.append(el('p', 'Depends on: ' + step.depends_on.join(', '), 'muted'));
+      if (step.error_code) item.append(el('p', 'Error: ' + step.error_code, 'err'));
+      if (step.result) item.append(el('pre', JSON.stringify(step.result, null, 2)));
+      box.append(item);
+    }
+  } catch (e) {
+    if (e.message !== 'unauthenticated') box.textContent = 'Could not load plan details.';
+  }
+}
+
+function renderPlans(items) {
+  const list = $('#plans');
+  list.replaceChildren();
+  $('#plan-msg').textContent = items.length
+    ? items.length + ' recent plan(s). Only registered read-only tools can run.'
+    : 'No plans yet. Create your first read-only plan above.';
+  if (!items.length) {
+    list.append(el('p', 'No plans saved yet.', 'muted'));
+    return;
+  }
+  for (const plan of items) {
+    const card = el('article', undefined, 'task');
+    const head = el('div', undefined, 'row');
+    head.append(el('h3', plan.goal), el('span', plan.status, 'badge ' + cls(plan.status)));
+    card.append(head);
+    card.append(el('p', plan.total_steps + ' step(s) · updated ' + fmt(plan.updated_at), 'muted'));
+    const actions = el('div', undefined, 'row plan-actions');
+    const inspect = el('button', openPlanIds.has(plan.id) ? 'Hide details' : 'Inspect', 'secondary');
+    inspect.addEventListener('click', async () => {
+      const box = card.querySelector('.plan-details');
+      if (openPlanIds.has(plan.id)) {
+        openPlanIds.delete(plan.id);
+        box.replaceChildren();
+        box.hidden = true;
+        inspect.textContent = 'Inspect';
+      } else {
+        openPlanIds.add(plan.id);
+        box.hidden = false;
+        inspect.textContent = 'Hide details';
+        await loadPlanDetail(plan.id, box);
+      }
+    });
+    actions.append(inspect);
+    if (plan.status === 'READY' || plan.status === 'PAUSED') {
+      const run = el('button', 'Run safely');
+      run.addEventListener('click', () => runPlan(plan.id, run));
+      const cancel = el('button', 'Cancel', 'secondary');
+      cancel.addEventListener('click', () => cancelPlan(plan.id, cancel));
+      actions.append(run, cancel);
+    }
+    card.append(actions);
+    const details = el('div', undefined, 'plan-details');
+    details.hidden = !openPlanIds.has(plan.id);
+    card.append(details);
+    list.append(card);
+    if (openPlanIds.has(plan.id)) loadPlanDetail(plan.id, details);
+  }
+}
+
+async function createReadOnlyPlan() {
+  const goal = $('#plan-goal').value.trim();
+  const query = $('#plan-memory-query').value.trim();
+  const msg = $('#plan-msg');
+  if (!goal) {
+    msg.textContent = 'Describe the outcome first.';
+    return;
+  }
+  const steps = [
+    { id: 'recent_tasks', tool_id: 'tasks.list', input: { limit: 10 } }
+  ];
+  if (query) {
+    steps.push({
+      id: 'confirmed_memories',
+      tool_id: 'memories.search',
+      input: { query: query, limit: 5 },
+      depends_on: ['recent_tasks']
+    });
+  }
+  $('#plan-create').disabled = true;
+  try {
+    const r = await api('/api/plans', {
+      method: 'POST',
+      body: JSON.stringify({ goal: goal, steps: steps })
+    });
+    if (!r.ok) {
+      msg.textContent = 'Plan not saved: ' + ((r.data && r.data.error) || ('HTTP ' + r.status));
+      return;
+    }
+    $('#plan-goal').value = '';
+    $('#plan-memory-query').value = '';
+    msg.textContent = 'Plan saved. Inspect the steps before running them.';
+    await refreshPlans();
+  } catch (e) {
+    if (e.message !== 'unauthenticated') msg.textContent = 'Network error; plan was not confirmed.';
+  } finally {
+    $('#plan-create').disabled = false;
+  }
+}
+
+async function runPlan(id, button) {
+  button.disabled = true;
+  try {
+    const r = await api('/api/plans/' + encodeURIComponent(id) + '/run', { method: 'POST' });
+    if (!r.ok) {
+      $('#plan-msg').textContent = 'Plan run not accepted: ' + ((r.data && r.data.error) || ('HTTP ' + r.status));
+      return;
+    }
+    const status = r.data.plan && r.data.plan.status;
+    $('#plan-msg').textContent = status === 'COMPLETED'
+      ? 'Read-only plan completed. Inspect each saved step result.'
+      : 'Plan paused or stopped. Inspect its step status and safe error code.';
+    await refreshPlans();
+  } catch (e) {
+    if (e.message !== 'unauthenticated') $('#plan-msg').textContent = 'Network error; check the saved plan state before retrying.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function cancelPlan(id, button) {
+  button.disabled = true;
+  try {
+    const r = await api('/api/plans/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
+    if (!r.ok) {
+      $('#plan-msg').textContent = 'Plan not cancelled: ' + ((r.data && r.data.error) || ('HTTP ' + r.status));
+      return;
+    }
+    $('#plan-msg').textContent = 'Plan cancelled.';
+    await refreshPlans();
+  } catch (e) {
+    if (e.message !== 'unauthenticated') $('#plan-msg').textContent = 'Network error; verify the plan status.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function refreshSecuritySessions() {
+  try {
+    const r = await api('/api/security/sessions');
+    if (!r.ok) {
+      $('#security-msg').textContent = 'Could not load sessions (HTTP ' + r.status + ').';
+      return;
+    }
+    const list = $('#sessions');
+    list.replaceChildren();
+    const items = r.data.sessions || [];
+    $('#security-msg').textContent = items.length + ' active session(s), maximum 50 shown.';
+    if (!items.length) {
+      list.append(el('p', 'No active sessions.', 'muted'));
+      return;
+    }
+    for (const session of items) {
+      const row = el('div', undefined, 'session-row');
+      row.append(
+        el('span', session.current ? 'This device' : 'Other device', 'session-device'),
+        el('span', 'Created ' + fmt(session.created_at) + ' · expires ' + fmt(session.expires_at), 'muted')
+      );
+      list.append(row);
+    }
+  } catch (e) {
+    if (e.message !== 'unauthenticated') $('#security-msg').textContent = 'Could not load sessions.';
+  }
+}
+
+async function revokeAllSessions() {
+  if (!window.confirm('Revoke every active session on every device? You will need to sign in again.')) return;
+  $('#revoke-sessions').disabled = true;
+  try {
+    const r = await api('/api/security/sessions/revoke-all', { method: 'POST' });
+    if (!r.ok) {
+      $('#security-msg').textContent = 'Sessions were not revoked (HTTP ' + r.status + ').';
+      return;
+    }
+    showLogin('All sessions were revoked. Sign in again.');
+  } catch (e) {
+    if (e.message !== 'unauthenticated') $('#security-msg').textContent = 'Network error; session status was not confirmed.';
+  } finally {
+    $('#revoke-sessions').disabled = false;
+  }
+}
+
 async function login() {
   const pw = $('#password').value;
   if (!pw) return;
@@ -194,6 +407,10 @@ $('#submit').addEventListener('click', createTask);
 $('#logout').addEventListener('click', logout);
 $('#refresh').addEventListener('click', refresh);
 $('#approval-refresh').addEventListener('click', refreshApprovals);
+$('#plan-refresh').addEventListener('click', refreshPlans);
+$('#plan-create').addEventListener('click', createReadOnlyPlan);
+$('#session-refresh').addEventListener('click', refreshSecuritySessions);
+$('#revoke-sessions').addEventListener('click', revokeAllSessions);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').hidden) refresh(); });
 
-api('/api/tasks').then(() => showApp()).catch(() => {});
+api('/api/tasks').then(() => { showApp(); refreshSecuritySessions(); }).catch(() => {});
