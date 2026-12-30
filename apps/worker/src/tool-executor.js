@@ -146,9 +146,19 @@ export async function executePlan(env, planId) {
   let snapshot = await getPlanSnapshot(db, planId);
   if (!snapshot) return { http_status: 404, error: "not_found" };
   const completed = new Set(snapshot.steps.filter((step) => step.status === "COMPLETED").map((step) => step.step_key));
+  const executionStartedAt = Date.now();
+  const maxExecutionMs = Math.max(1, Number(snapshot.budget?.max_execution_seconds) || 120) * 1000;
 
   for (const step of snapshot.steps) {
     if (step.status === "COMPLETED") continue;
+    if (Date.now() - executionStartedAt >= maxExecutionMs) {
+      const budgetAt = Math.floor(Date.now() / 1000);
+      await db.prepare(
+        "UPDATE plans SET status = 'PAUSED', lease_token = NULL, lease_until = NULL, failure_code = 'plan_execution_budget_exceeded', updated_at = ?1 WHERE id = ?2 AND lease_token = ?3",
+      ).bind(budgetAt, planId, leaseToken).run();
+      await recordPlanEvent(db, planId, "PLAN_BUDGET_EXCEEDED", { budget_seconds: maxExecutionMs / 1000 }, budgetAt);
+      return { http_status: 200, plan: await getPlanSnapshot(db, planId) };
+    }
     if (step.depends_on.some((dependency) => !completed.has(dependency))) {
       const failure = "dependency_not_completed";
       await db.prepare(
