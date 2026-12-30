@@ -29,6 +29,19 @@ export async function sweepTasks(env) {
   let stuck = 0;
   let expired = 0;
 
+  // Offline operation receipts are retained for 90 days. Older queued edits
+  // still fail safely through memory-version compare-and-swap after expiry.
+  try {
+    const cleanup = await db.prepare(
+      "DELETE FROM sync_operations WHERE created_at < ?",
+    ).bind(now - 90 * 24 * 60 * 60).run();
+    if (cleanup.meta?.changes) {
+      console.log("sweep: expired offline sync receipts=" + cleanup.meta.changes);
+    }
+  } catch (error) {
+    console.error("sweep sync receipt cleanup failed:", error && error.name);
+  }
+
   // 1) Sends that failed at creation time (outbox still PENDING).
   const pending = await db
     .prepare(
