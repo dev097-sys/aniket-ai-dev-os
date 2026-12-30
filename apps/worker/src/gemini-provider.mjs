@@ -4,6 +4,37 @@ import { ProviderError } from "./provider-contract.mjs";
 export const GEMINI_MODEL_ID = "gemini-3.8-flash";
 const GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
 const MAX_RESPONSE_BYTES = 256_000;
+const MAX_ERROR_BODY_BYTES = 16_000;
+
+async function readBoundedResponseText(response, maxBytes) {
+  if (!response.body || typeof response.body.getReader !== "function") {
+    throw new ProviderError("INVALID_RESPONSE", "Gemini response body is unavailable");
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new ProviderError("INVALID_RESPONSE", "Gemini response exceeds the size limit");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
 
 function classifyHttpError(status, providerMessage = "") {
   if (status === 401 || status === 403) {
@@ -95,7 +126,8 @@ export function createGeminiProvider({ apiKey, fetchImpl = fetch } = {}) {
         if (!response.ok) {
           let providerMessage = "";
           try {
-            const errorBody = await response.json();
+            const errorText = await readBoundedResponseText(response, MAX_ERROR_BODY_BYTES);
+            const errorBody = JSON.parse(errorText);
             providerMessage = typeof errorBody?.error?.message === "string" ? errorBody.error.message : "";
             if (typeof errorBody?.error?.status === "string") {
               providerMessage += " " + errorBody.error.status;
@@ -112,10 +144,7 @@ export function createGeminiProvider({ apiKey, fetchImpl = fetch } = {}) {
           if (Number.isFinite(declaredLength) && declaredLength > MAX_RESPONSE_BYTES) {
             throw new ProviderError("INVALID_RESPONSE", "Gemini response exceeds the size limit");
           }
-          const raw = await response.text();
-          if (raw.length > MAX_RESPONSE_BYTES) {
-            throw new ProviderError("INVALID_RESPONSE", "Gemini response exceeds the size limit");
-          }
+          const raw = await readBoundedResponseText(response, MAX_RESPONSE_BYTES);
           payload = JSON.parse(raw);
         } catch (error) {
           if (error instanceof ProviderError) throw error;

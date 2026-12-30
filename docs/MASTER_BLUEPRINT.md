@@ -75,12 +75,12 @@ These are target capabilities. A capability is not complete until its code, test
 | M7 | Persistent memory API | Merged; local D1/CI tested; remote deployment not verified |
 | M8 | Action policy and owner approval API | Merged; local D1/CI tested |
 | M9 | Durable approval checkpoint and safe workflow resume | Merged 30 Dec 2026; CI passed |
-| M10 | Automatic confirmed-memory context retrieval | In progress on feature branch |
-| Later | Tool registry, specialist agents, orchestrator, IndexedDB sync, UI expansion, evaluation and release hardening | Not yet complete |
+| M10 | Automatic confirmed-memory context retrieval | Merged 30 Dec 2026; exact PR head CI passed |
+| M11 | Bounded provider response streaming, security review and combined Python/Worker CI | In progress on feature branch |\n| Later | Tool registry, specialist agents, orchestrator, IndexedDB sync, UI expansion, evaluation and release hardening | Not yet complete |
 
 ## 6. Immediate implementation order
 
-1. Complete and validate M10 memory retrieval.
+1. Complete M11 provider streaming bounds and run both Worker and Python suites in CI.
 2. Build a reviewed, typed tool registry with read-only internal tools first.
 3. Add a deterministic orchestration contract and task-plan representation.
 4. Add bounded specialist-agent roles only after the tool boundary is stable.
