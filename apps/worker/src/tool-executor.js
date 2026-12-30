@@ -224,9 +224,13 @@ export async function executePlan(env, planId) {
   }
 
   const completedAt = Math.floor(Date.now() / 1000);
-  await db.prepare(
+  const completedPlan = await db.prepare(
     "UPDATE plans SET status = 'COMPLETED', completed_at = ?1, updated_at = ?1, lease_token = NULL, lease_until = NULL, failure_code = NULL WHERE id = ?2 AND lease_token = ?3",
   ).bind(completedAt, planId, leaseToken).run();
+  // Losing the lease at the final transition must never emit a false completion event.
+  if (completedPlan.meta?.changes !== 1) {
+    return { http_status: 409, error: "plan_lease_lost" };
+  }
   await recordPlanEvent(db, planId, "PLAN_COMPLETED", { completed_steps: snapshot.steps.length }, completedAt);
   return { http_status: 200, plan: await getPlanSnapshot(db, planId) };
 }
