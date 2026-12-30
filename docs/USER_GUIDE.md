@@ -10,7 +10,7 @@ The project has two foundations:
 - A local Python + SQLite app with a browser dashboard, owner authentication, task lifecycle, a deterministic stub worker and approval policy.
 - A Cloudflare Worker + D1 + Queues backend with owner sessions, task APIs, memory APIs, approval checkpoints, queue recovery, a server-side Gemini adapter, bounded plans and specialist-role task runs.
 
-M11–M15 are merged into the integration branch and passed exact-head and post-merge CI. M16–M20 were merged in PR #14 after both required checks passed on the exact PR head. The post-merge integration workflow is pending at the time of this note. No Worker deployment, remote D1 migration or production secret change was performed.
+M11–M15 are merged into the integration branch and passed exact-head and post-merge CI. M16–M20 were merged in PR #14 after both required checks passed on the exact PR head. The post-merge integration workflow passed on 30 Dec 2026. No Worker deployment, remote D1 migration or production secret change was performed.
 
 **Important:** the local Python worker is still a deterministic stub, not a real AI agent. The hosted Gemini adapter exists in source, but production deployment, provider secrets and remote migrations are not verified. The dashboard and cloud APIs are a growing foundation, not yet a finished all-purpose autonomous operating system.
 
