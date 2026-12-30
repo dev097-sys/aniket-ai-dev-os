@@ -101,7 +101,13 @@ echo "Running queue-consumer smoke tests..."
 bash scripts/smoke-queue.sh
 echo "Running scheduled recovery-sweep smoke tests..."
 bash scripts/smoke-sweep.sh
-echo "Running authentication and credential-lifecycle smoke tests last..."
+echo "Running authentication and credential-lifecycle smoke tests..."
 bash scripts/smoke-auth.sh
+echo "Running memory editing, export and offline sync smoke tests..."
+bash scripts/smoke-memory-management.sh
+echo "Running bounded artifact workspace smoke tests..."
+bash scripts/smoke-artifacts.sh
+echo "Running specialist roles, evaluation and diagnostics smoke tests..."
+bash scripts/smoke-agents-evaluations.sh
 
 echo "All Worker smoke suites passed."
