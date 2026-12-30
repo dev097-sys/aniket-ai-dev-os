@@ -48,13 +48,17 @@ These are target capabilities. A capability is not complete until its code, test
 - Queue consumer with bounded attempts and leases.
 - Scheduled recovery sweep and durable dispatch outbox.
 - Server-side Gemini adapter behind a provider-neutral contract.
-- Persistent memory API and deletion audit.
+- Persistent memory API with owner edit, revision checks, export and deletion audit.
+- Memory-only IndexedDB offline queue with idempotent server receipts and compare-and-swap conflicts (feature branch).
+- Bounded D1 artifact API for text, Markdown and JSON (feature branch).
+- Single-specialist-per-task registry and run ledger using the shared provider/policy boundary (feature branch).
+- Deterministic task evaluations, aggregate-only diagnostics and local backup verifier (feature branch).
 - Action proposal and owner approval APIs.
 - Versioned approval checkpoints and safe workflow resumption.
 
 ### Data
 - Cloudflare D1 is the durable source of truth for tasks, events, sessions, memories, approvals and outbox state.
-- Browser IndexedDB/offline synchronisation is planned but not yet implemented.
+- Browser IndexedDB cache and conflict-aware offline synchronization are implemented for memory records only on the M16–M20 feature branch; tasks, plans, artifacts and other data are not replicated offline.
 - SQLite-compatible local Python prototype remains a separate local foundation.
 
 ### Security boundaries
@@ -71,29 +75,32 @@ These are target capabilities. A capability is not complete until its code, test
 |---|---|---|
 | M0–M1 | Repository audit and local Python/SQLite foundation | Implemented |
 | M2–M5 | Worker, authentication, D1 schema, task API, queue and recovery | Implemented and locally tested |
-| M6 | Provider contract, Gemini adapter, consumer and recovery hardening | Implemented; CI evidence recorded |
-| M7 | Persistent memory API | Merged; local D1/CI tested; remote deployment not verified |
-| M8 | Action policy and owner approval API | Merged; local D1/CI tested |
-| M9 | Durable approval checkpoint and safe workflow resume | Merged 30 Dec 2026; CI passed |
-| M10 | Automatic confirmed-memory context retrieval | Merged 30 Dec 2026; exact PR head CI passed |
-| M11 | Bounded provider response streaming, security review and combined Python/Worker CI | In progress on feature branch |\n| Later | Tool registry, specialist agents, orchestrator, IndexedDB sync, UI expansion, evaluation and release hardening | Not yet complete |
+| M6–M8 | Provider adapter, persistent memory and approval APIs | Merged; local D1/CI tested; production state not verified |
+| M9–M10 | Approval checkpoints, safe resume and confirmed-memory retrieval | Merged 30 Dec 2026; CI passed |
+| M11 | Provider response streaming bounds, security review and combined CI | Merged 30 Dec 2026; PR and integration CI passed |
+| M12–M15 | Session generation/revocation, typed registry, planner and bounded read executor | Merged in PR #12; exact-head and post-merge CI passed |
+| M16 | Memory management UI, revision-safe edits and paginated export | Implemented on M16–M20 feature branch; CI pending |
+| M17 | IndexedDB offline memory cache, idempotent sync and conflict handling | Implemented on feature branch; memory-only; CI pending |
+| M18 | D1 text/Markdown/JSON artifacts with revision and storage limits | Implemented on feature branch; CI pending; no binary/PDF parsing |
+| M19 | Server-owned general/research/study/coding role profiles and run ledger | Implemented on feature branch; one specialist per task; CI pending |
+| M20 | Deterministic task checks, aggregate diagnostics, local backup verifier and release hygiene | Implemented on feature branch; synthetic tests; CI pending |
 
 ## 6. Next ten development goals
 
-| Goal | Milestone | Deliverable | Acceptance condition |
-|---|---|---|---|
-| 1 | M11 | Provider streaming limits, security review and combined Worker/Python CI | Oversized responses are rejected during streaming; both CI jobs pass |
-| 2 | M12 | Owner credential/session lifecycle hardening | High-entropy setup guidance, revoke-all sessions, rotation procedure and regression tests |
-| 3 | M13 | Typed tool registry and capability manifest | Every tool has a schema, permission category, bounded inputs/outputs and explicit owner |
-| 4 | M14 | Deterministic planner and workflow schema | Goals become inspectable, resumable plans with step dependencies and budgets |
-| 5 | M15 | Safe internal tool executor | Read-only project/file metadata tools first; no arbitrary shell or unrestricted network |
-| 6 | M16 | Memory management UI and controls | Owner can review, correct, export and delete memories; provenance and status visible |
-| 7 | M17 | IndexedDB offline-first sync | Local queue, idempotent sync, conflict policy and recovery tests |
-| 8 | M18 | Artifact and document workspace | Upload, parse, create and retrieve bounded artifacts with file-type and size checks |
-| 9 | M19 | Specialist agents and orchestrator | Research, coding and study roles operate through the same tool/policy boundary with token/time budgets |
-| 10 | M20 | Evaluation, observability, backup and release readiness | Task quality checks, privacy-safe logs, tested restore, security gates and tablet usability review |
+| Goal | Milestone | Deliverable | Acceptance condition | Current state |
+|---|---|---|---|---|
+| 1 | M11 | Provider streaming bounds, security review and combined CI | Worker and Python suites pass | Merged; CI passed |
+| 2 | M12 | Owner session lifecycle | Session-generation invalidation and global revocation | Merged; CI passed |
+| 3 | M13 | Typed tool registry | Server-owned schemas, capabilities and budgets | Merged; CI passed; three read tools |
+| 4 | M14 | Deterministic planner | Persistent, inspectable bounded plans | Merged; CI passed; explicit steps only |
+| 5 | M15 | Safe internal executor | Lease-guarded read-only execution | Merged; CI passed |
+| 6 | M16 | Memory management | Revision-safe owner edit, export, conflict-aware UI and delete audit | Feature branch; CI pending |
+| 7 | M17 | Offline memory sync | Bounded IndexedDB queue, idempotency receipts and version CAS | Feature branch; memory records only; CI pending |
+| 8 | M18 | Artifact workspace | Bounded D1 text/Markdown/JSON store | Feature branch; no binary/PDF processing; CI pending |
+| 9 | M19 | Specialist roles | One role per task, shared provider/policy and durable run records | Feature branch; not multi-agent orchestration; CI pending |
+| 10 | M20 | Evaluation and release readiness | Deterministic checks, aggregate diagnostics, local restore verifier and hygiene gate | Feature branch; CI pending |
 
-No goal is complete merely because its code exists. Each requires tests, documentation, CI evidence and integration review.
+No goal is complete merely because code exists. Each requires exact-head CI, integration review and a truthful statement of deployment status.
 
 ## 7. How the owner will use the finished product
 
@@ -126,36 +133,16 @@ The system should ask before sending data to a new external service, publishing,
 
 ## 8. Immediate implementation order
 
-1. Complete M11 provider streaming bounds and run both Worker and Python suites in CI.
-2. Implement M12 owner session revocation and credential rotation.
-3. Implement M13 typed tool registry.
-4. Implement M14 deterministic planner.
-5. Implement M15 safe internal tool execution.
-6. Implement M16 memory review and management UI.
-7. Implement M17 offline sync.
-8. Implement M18 artifact workspace.
-9. Implement M19 specialist agents and orchestration.
-10. Implement M20 evaluation, backup, recovery and release gates.
+M11–M15 are merged into the integration branch and passed CI. M16–M20 are being validated on a separate feature branch. The next work after that block should focus on:
+1. Complete exact-head CI and merge M16–M20 only if every check passes.
+2. Manually test the Android tablet flow, especially airplane-mode recovery, local conflict resolution and export/download.
+3. Improve project/workspace separation and let the deterministic planner prepare human-readable plans from owner goals without giving models direct execution authority.
+4. Design true multi-agent orchestration only after tool invocation and evaluation gates have proven robust.
+5. Add a separately threat-modelled, allowlisted safe file/GitHub capability layer; no arbitrary shell or unrestricted network.
+6. Expand artifact ingestion to PDF/Office formats only with explicit size, parser, data-retention and offline boundaries.
+7. Perform release security review, backup/restore exercise, production configuration check and explicit release approval.
 
-## 7. Testing and release gates
-
-A milestone is ready to merge only when:
-- Unit tests cover normal, invalid, boundary and failure cases.
-- Local D1/Worker smoke tests pass using synthetic data.
-- GitHub Actions passes on the exact PR head.
-- The diff is reviewed for credential leakage, injection, access-control bypass, unbounded input/output and unintended external side effects.
-- Documentation accurately distinguishes implemented, tested, deployed and unknown.
-- No production secret, remote migration, billing change or deployment is required for CI.
-
-Promotion to main requires integration tests and an explicit release review. Production deployment, live secret configuration and remote database migrations are separate operations.
-
-## 8. Budget and provider policy
-
-- Do not add a paid provider or dependency as a fallback.
-- Do not assume a free quota, model name or service availability without current verification.
-- Use fake providers and local D1 in CI.
-- Live provider calls are optional operational tests and must never be required for ordinary CI.
-- If a free quota is exhausted, persist a safe waiting state and resume only when a legitimate free provider is available.
+`main` promotion, production deployment, remote D1 migrations and secret changes remain separately approved release operations.
 
 ## 9. Known gaps
 
@@ -168,6 +155,20 @@ Promotion to main requires integration tests and an explicit release review. Pro
 - No complete evaluation/observability subsystem.
 - No verified production deployment or remote migration state.
 - The current repository is public; no private operational data or secrets may be committed.
+
+## 9. Known gaps
+
+- No natural-language-to-deterministic-plan generator or visual plan editor; plans currently require explicit registered steps.
+- The tool executor still supports only three internal read tools. No arbitrary shell, filesystem write, unrestricted network, GitHub write or external side-effect executor exists.
+- M16–M20 are still feature-branch code until exact-head CI and integration review pass.
+- M17 offline synchronization covers memories only. Browser IndexedDB is device/profile-local; it is not whole-app replication or a substitute for backup. Offline-first startup/service-worker support is not claimed.
+- M18 supports bounded text/Markdown/JSON in D1 only. It does not parse PDFs/Office files, perform OCR, upload binaries or use object storage.
+- M19 is one specialist role per task, not a multi-agent orchestrator or agent delegation system.
+- M20 evaluations are deterministic completeness heuristics, not factuality/ground-truth verification. Aggregate diagnostics are privacy-safe counts only.
+- Backup export/restore code has synthetic restore tests; no real owner database backup, remote backup or disaster-recovery exercise has been performed.
+- No verified production deployment, production secret configuration or remote migrations for M12–M20.
+- The owner authentication implementation still uses constant-time SHA-256 comparison and is a single-owner prototype, not a multi-user identity platform.
+- The repository is public; no private operational data or secrets may be committed.
 
 ## 10. Definition of done
 
