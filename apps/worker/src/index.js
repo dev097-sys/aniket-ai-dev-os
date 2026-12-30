@@ -53,7 +53,7 @@ async function authenticateOwnerPassword(password, env) {
   let record = await ownerCredential(db);
   if (!record) {
     // One-time compatibility path: bootstrap a PBKDF2 credential from APP_PASSWORD.
-    if (!(await passwordMatches(password, env.APP_PASSWORD))) return false;
+    if (!(await passwordMatches(password, env.APP_PASSWORD))) return { authenticated: false };
     const credential = await createPasswordCredential(password);
     await db.prepare(
       "INSERT OR IGNORE INTO owner_credentials (id, password_salt, password_hash, iterations, updated_at) VALUES ('owner', ?1, ?2, ?3, ?4)",
