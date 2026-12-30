@@ -716,7 +716,9 @@ async function saveMemoryOfflineFirst() {
     if (navigator.onLine) await syncPendingMemoryOps();
     if (navigator.onLine) await refreshMemories();
   } catch (e) {
-    $('#memory-msg').textContent = 'Could not save to offline storage. No server change was attempted.';
+    $('#memory-msg').textContent = e.message === 'offline_queue_limit_reached'
+      ? 'Offline queue is full. Reconnect and synchronize before adding more changes.'
+      : 'Could not save to offline storage. No server change was attempted.';
   }
 }
 
@@ -730,7 +732,9 @@ async function deleteMemoryOfflineFirst(id) {
     if (navigator.onLine) await syncPendingMemoryOps();
     if (navigator.onLine) await refreshMemories();
   } catch (e) {
-    $('#memory-msg').textContent = 'Could not queue the delete locally.';
+    $('#memory-msg').textContent = e.message === 'offline_queue_limit_reached'
+      ? 'Offline queue is full. Reconnect and synchronize before deleting more memories.'
+      : 'Could not queue the delete locally.';
   }
 }
 
