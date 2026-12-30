@@ -43,6 +43,13 @@ async function ownerCredential(db) {
 
 async function authenticateOwnerPassword(password, env) {
   const db = env.aniket_ai_os_db;
+  const state = await db.prepare(
+    "SELECT credential_version FROM auth_state WHERE id = 'owner'",
+  ).first();
+  const credentialVersion = Number(state?.credential_version);
+  if (!Number.isSafeInteger(credentialVersion) || credentialVersion < 1) {
+    throw new Error("auth_state_missing");
+  }
   let record = await ownerCredential(db);
   if (!record) {
     // One-time compatibility path: bootstrap a PBKDF2 credential from APP_PASSWORD.
@@ -58,7 +65,8 @@ async function authenticateOwnerPassword(password, env) {
     ).run();
     record = await ownerCredential(db);
   }
-  return verifyPasswordCredential(password, record);
+  const authenticated = await verifyPasswordCredential(password, record);
+  return authenticated ? { authenticated: true, credentialVersion } : { authenticated: false };
 }
 
 async function verifyCurrentPassword(password, env) {
@@ -93,13 +101,17 @@ async function handleLogin(request, env, url) {
     return json({ error: "bad_request" }, 400);
   }
 
-  if (!(await authenticateOwnerPassword(password, env))) {
+  const authentication = await authenticateOwnerPassword(password, env);
+  if (!authentication.authenticated) {
     await recordLoginFailure(env, ipHash);
     return json({ error: "invalid_credentials" }, 401);
   }
 
   await clearLoginFailures(env, ipHash);
-  const token = await createSession(env);
+  const token = await createSession(env, authentication.credentialVersion);
+  if (!token) {
+    return json({ error: "credential_changed_retry_login" }, 409);
+  }
   return json({ authenticated: true }, 200, {
     "Set-Cookie": buildSessionCookie(token, url, SESSION_TTL_SECONDS),
   });
