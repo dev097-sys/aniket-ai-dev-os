@@ -26,6 +26,7 @@ import { handlePlansRoute } from "./plans.js";
 import { listToolCapabilities } from "./tool-registry.js";
 import { handleMemorySyncRoute } from "./sync.js";
 import { handleArtifactsRoute } from "./artifacts.js";
+import { handleAgentsRoute } from "./agents.js";
 
 const MAX_PASSWORD_LENGTH = 256;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -167,6 +168,10 @@ export default {
 
       if (path === "/api/artifacts" || path.startsWith("/api/artifacts/")) {
         return await handleArtifactsRoute(request, env, url);
+      }
+
+      if (path === "/api/agents" || path.startsWith("/api/agents/")) {
+        return await handleAgentsRoute(request, env, url);
       }
 
       if (path === "/api/plans" || path.startsWith("/api/plans/")) {
