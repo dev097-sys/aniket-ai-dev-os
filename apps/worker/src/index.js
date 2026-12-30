@@ -24,6 +24,8 @@ import { handleMemoriesRoute } from "./memories.js";
 import { handleApprovalsRoute } from "./approvals.js";
 import { handleTaskQueue } from "./consumer.js";
 import { sweepTasks } from "./sweep.js";
+import { handlePlansRoute } from "./plans.js";
+import { listToolCapabilities } from "./tool-registry.js";
 
 const MAX_PASSWORD_LENGTH = 256;
 const MIN_NEW_PASSWORD_LENGTH = 16;
@@ -68,7 +70,10 @@ async function handleLogin(request, env, url) {
   if (request.method !== "POST") return methodNotAllowed("POST");
 
   const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
-  const ipHash = await hmacHex(env.APP_PASSWORD, "ip:" + clientIp);
+  const throttleCredential = await ownerCredential(env.aniket_ai_os_db);
+  const throttleKey = throttleCredential?.password_hash || env.APP_PASSWORD;
+  if (!throttleKey) return json({ error: "server_misconfigured" }, 500);
+  const ipHash = await hmacHex(throttleKey, "ip:" + clientIp);
 
   const wait = await loginBlockedFor(env, ipHash);
   if (wait > 0) {
@@ -192,7 +197,7 @@ export default {
     }
 
     // Fail closed if the secret or database binding is missing.
-    if (!env.APP_PASSWORD || !env.aniket_ai_os_db) {
+    if (!env.aniket_ai_os_db) {
       return json({ error: "server_misconfigured" }, 500);
     }
 
@@ -212,6 +217,15 @@ export default {
       if (path === "/api/me") {
         if (request.method !== "GET") return methodNotAllowed("GET");
         return json({ authenticated: true });
+      }
+
+      if (path === "/api/tools") {
+        if (request.method !== "GET") return methodNotAllowed("GET");
+        return json({ capabilities: listToolCapabilities() });
+      }
+
+      if (path === "/api/plans" || path.startsWith("/api/plans/")) {
+        return await handlePlansRoute(request, env, url);
       }
 
       if (path === "/api/security/sessions") return await handleSecuritySessions(request, env, url);
