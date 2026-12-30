@@ -11,7 +11,7 @@ const STOP_WORDS = new Set([
   "being", "between", "both", "could", "does", "doing", "from", "have", "into",
   "just", "more", "most", "much", "need", "only", "other", "please", "same",
   "should", "some", "such", "than", "that", "their", "them", "then", "there",
-  "these", "they", "this", "those", "through", "under", "using", "very", "want",
+  "these", "they", "this", "the", "those", "through", "under", "using", "very", "want",
   "what", "when", "where", "which", "while", "with", "would", "your"
 ]);
 
