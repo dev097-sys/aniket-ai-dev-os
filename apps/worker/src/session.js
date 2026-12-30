@@ -12,16 +12,6 @@ export const LOGIN_MAX_ATTEMPTS = 5;
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-async function currentCredentialVersion(db) {
-  const row = await db.prepare(
-    "SELECT credential_version FROM auth_state WHERE id = 'owner'",
-  ).first();
-  if (!row || !Number.isSafeInteger(Number(row.credential_version))) {
-    throw new Error("auth_state_missing");
-  }
-  return Number(row.credential_version);
-}
-
 // Only a token hash is stored. The version binds every session to the current
 // owner credential generation, so one atomic generation bump revokes all sessions.
 export async function createSession(env, expectedCredentialVersion) {
