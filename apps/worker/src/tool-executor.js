@@ -136,12 +136,14 @@ export async function executePlan(env, planId) {
   // A stale RUNNING step is safe to retry because this registry contains only
   // deterministic reads. A failed step is also explicitly retryable by resuming.
   await db.prepare(
-    "UPDATE plan_steps SET status = 'PENDING', started_at = NULL WHERE plan_id = ?1 AND status = 'RUNNING'",
-  ).bind(planId).run();
+    "UPDATE plan_steps SET status = 'PENDING', started_at = NULL WHERE plan_id = ?1 AND status = 'RUNNING' " +
+    "AND EXISTS (SELECT 1 FROM plans WHERE plans.id = plan_steps.plan_id AND plans.lease_token = ?2)",
+  ).bind(planId, leaseToken).run();
   await db.prepare(
     "UPDATE plan_steps SET status = 'PENDING', started_at = NULL, error_code = NULL " +
-    "WHERE plan_id = ?1 AND status = 'FAILED'",
-  ).bind(planId).run();
+    "WHERE plan_id = ?1 AND status = 'FAILED' " +
+    "AND EXISTS (SELECT 1 FROM plans WHERE plans.id = plan_steps.plan_id AND plans.lease_token = ?2)",
+  ).bind(planId, leaseToken).run();
 
   let snapshot = await getPlanSnapshot(db, planId);
   if (!snapshot) return { http_status: 404, error: "not_found" };
@@ -162,8 +164,9 @@ export async function executePlan(env, planId) {
     if (step.depends_on.some((dependency) => !completed.has(dependency))) {
       const failure = "dependency_not_completed";
       await db.prepare(
-        "UPDATE plan_steps SET status = 'FAILED', error_code = ?1, completed_at = ?2 WHERE id = ?3",
-      ).bind(failure, Math.floor(Date.now() / 1000), step.row_id).run();
+        "UPDATE plan_steps SET status = 'FAILED', error_code = ?1, completed_at = ?2 " +
+        "WHERE id = ?3 AND plan_id = ?4 AND EXISTS (SELECT 1 FROM plans WHERE plans.id = plan_steps.plan_id AND plans.lease_token = ?5)",
+      ).bind(failure, Math.floor(Date.now() / 1000), step.row_id, planId, leaseToken).run();
       await db.prepare(
         "UPDATE plans SET status = 'PAUSED', lease_token = NULL, lease_until = NULL, failure_code = ?1, updated_at = ?2 WHERE id = ?3 AND lease_token = ?4",
       ).bind(failure, Math.floor(Date.now() / 1000), planId, leaseToken).run();
@@ -172,13 +175,17 @@ export async function executePlan(env, planId) {
     }
 
     const stepNow = Math.floor(Date.now() / 1000);
-    await db.prepare(
+    const heartbeat = await db.prepare(
       "UPDATE plans SET lease_until = ?1, updated_at = ?2 WHERE id = ?3 AND lease_token = ?4",
     ).bind(stepNow + LEASE_SECONDS, stepNow, planId, leaseToken).run();
+    if (heartbeat.meta?.changes !== 1) {
+      return { http_status: 409, error: "plan_lease_lost" };
+    }
     const claim = await db.prepare(
       "UPDATE plan_steps SET status = 'RUNNING', started_at = ?1, error_code = NULL " +
-      "WHERE id = ?2 AND status = 'PENDING'",
-    ).bind(stepNow, step.row_id).run();
+      "WHERE id = ?2 AND plan_id = ?3 AND status = 'PENDING' " +
+      "AND EXISTS (SELECT 1 FROM plans WHERE plans.id = plan_steps.plan_id AND plans.lease_token = ?4)",
+    ).bind(stepNow, step.row_id, planId, leaseToken).run();
     if (claim.meta?.changes !== 1) {
       await db.prepare(
         "UPDATE plans SET status = 'PAUSED', lease_token = NULL, lease_until = NULL, failure_code = 'plan_step_claim_conflict', updated_at = ?1 WHERE id = ?2 AND lease_token = ?3",
@@ -188,16 +195,26 @@ export async function executePlan(env, planId) {
 
     try {
       const result = await executeReadOnlyTool(env, step.tool_id, step.input);
-      await db.prepare(
-        "UPDATE plan_steps SET status = 'COMPLETED', result_json = ?1, error_code = NULL, completed_at = ?2 WHERE id = ?3 AND status = 'RUNNING'",
-      ).bind(JSON.stringify(result), Math.floor(Date.now() / 1000), step.row_id).run();
-      completed.add(step.id);
+      const completedStep = await db.prepare(
+        "UPDATE plan_steps SET status = 'COMPLETED', result_json = ?1, error_code = NULL, completed_at = ?2 " +
+        "WHERE id = ?3 AND plan_id = ?4 AND status = 'RUNNING' " +
+        "AND EXISTS (SELECT 1 FROM plans WHERE plans.id = plan_steps.plan_id AND plans.lease_token = ?5)",
+      ).bind(JSON.stringify(result), Math.floor(Date.now() / 1000), step.row_id, planId, leaseToken).run();
+      if (completedStep.meta?.changes !== 1) {
+        return { http_status: 409, error: "plan_lease_lost" };
+      }
+      completed.add(step.step_key);
     } catch (error) {
       const code = safeErrorCode(error);
       const failedAt = Math.floor(Date.now() / 1000);
-      await db.prepare(
-        "UPDATE plan_steps SET status = 'FAILED', error_code = ?1, completed_at = ?2 WHERE id = ?3 AND status = 'RUNNING'",
-      ).bind(code, failedAt, step.row_id).run();
+      const failedStep = await db.prepare(
+        "UPDATE plan_steps SET status = 'FAILED', error_code = ?1, completed_at = ?2 " +
+        "WHERE id = ?3 AND plan_id = ?4 AND status = 'RUNNING' " +
+        "AND EXISTS (SELECT 1 FROM plans WHERE plans.id = plan_steps.plan_id AND plans.lease_token = ?5)",
+      ).bind(code, failedAt, step.row_id, planId, leaseToken).run();
+      if (failedStep.meta?.changes !== 1) {
+        return { http_status: 409, error: "plan_lease_lost" };
+      }
       await db.prepare(
         "UPDATE plans SET status = 'PAUSED', lease_token = NULL, lease_until = NULL, failure_code = ?1, updated_at = ?2 WHERE id = ?3 AND lease_token = ?4",
       ).bind(code, failedAt, planId, leaseToken).run();
