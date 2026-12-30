@@ -209,7 +209,7 @@ async function createMemory(request, db) {
     `INSERT INTO memories
       (id, project_id, kind, memory_key, content, source_ref, provenance,
        confidence, status, version, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
   ).bind(
     id, memory.project_id, memory.kind, memory.memory_key, memory.content,
     memory.source_ref, memory.provenance, memory.confidence, memory.status, now, now
@@ -248,13 +248,21 @@ async function updateMemory(request, id, db) {
   ).bind(id).first();
   if (!existing) return json({ error: "not_found" }, 404);
 
-  const patch = body.data;
-  if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+  const requestBody = body.data;
+  if (!requestBody || typeof requestBody !== "object" || Array.isArray(requestBody)) {
     return json({ error: "invalid_request" }, 400);
   }
+  const expectedVersion = requestBody.expected_version;
+  if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+    return json({ error: "expected_version_required" }, 400);
+  }
+  const patch = Object.fromEntries(Object.entries(requestBody).filter(([key]) => key !== "expected_version"));
   const fields = Object.keys(patch);
   if (!fields.length || fields.some((field) => !ALLOWED_FIELDS.has(field))) {
     return json({ error: "unknown_or_forbidden_field" }, 400);
+  }
+  if (Number(existing.version) !== expectedVersion) {
+    return json({ error: "version_conflict", server_memory: existing }, 409);
   }
   const checked = validateMemoryInput({
     kind: existing.kind,
@@ -277,20 +285,24 @@ async function updateMemory(request, id, db) {
   }
 
   const now = Math.floor(Date.now() / 1000);
-  await db.batch([
-    db.prepare(
-      `UPDATE memories SET project_id = ?, kind = ?, memory_key = ?, content = ?,
-         source_ref = ?, provenance = ?, confidence = ?, status = ?, version = version + 1, updated_at = ?
-       WHERE id = ?`,
-    ).bind(
-      memory.project_id, memory.kind, memory.memory_key, memory.content,
-      memory.source_ref, memory.provenance, memory.confidence, memory.status, now, id,
-    ),
-    db.prepare(
-      `INSERT INTO memory_events (id, memory_id, event_type, details_json, created_at)
-       VALUES (?, ?, 'UPDATED', ?, ?)`,
-    ).bind(crypto.randomUUID(), id, JSON.stringify({ fields_changed: fields.sort(), version: Number(existing.version || 1) + 1 }), now),
-  ]);
+  const updated = await db.prepare(
+    `UPDATE memories SET project_id = ?, kind = ?, memory_key = ?, content = ?,
+       source_ref = ?, provenance = ?, confidence = ?, status = ?, version = version + 1, updated_at = ?
+     WHERE id = ? AND version = ?`,
+  ).bind(
+    memory.project_id, memory.kind, memory.memory_key, memory.content,
+    memory.source_ref, memory.provenance, memory.confidence, memory.status, now, id, expectedVersion,
+  ).run();
+  if (updated.meta?.changes !== 1) {
+    const serverMemory = await db.prepare(
+      "SELECT id, project_id, kind, memory_key, content, source_ref, provenance, confidence, status, version, created_at, updated_at FROM memories WHERE id = ?",
+    ).bind(id).first();
+    return json({ error: "version_conflict", server_memory: serverMemory || null }, 409);
+  }
+  await db.prepare(
+    `INSERT INTO memory_events (id, memory_id, event_type, details_json, created_at)
+     VALUES (?, ?, 'UPDATED', ?, ?)`,
+  ).bind(crypto.randomUUID(), id, JSON.stringify({ fields_changed: fields.sort(), version: expectedVersion + 1 }), now).run();
   return getMemory(id, db);
 }
 
