@@ -24,16 +24,24 @@ async function currentCredentialVersion(db) {
 
 // Only a token hash is stored. The version binds every session to the current
 // owner credential generation, so one atomic generation bump revokes all sessions.
-export async function createSession(env) {
+export async function createSession(env, expectedCredentialVersion) {
   const db = env.aniket_ai_os_db;
+  if (!Number.isSafeInteger(expectedCredentialVersion) || expectedCredentialVersion < 1) {
+    throw new TypeError("expected_credential_version_required");
+  }
   const token = randomTokenHex(32);
   const tokenHash = await sha256Hex(token);
   const now = nowSeconds();
-  const version = await currentCredentialVersion(db);
   await db.prepare("DELETE FROM sessions WHERE expires_at <= ?1").bind(now).run();
-  await db.prepare(
-    "INSERT INTO sessions (id, token_hash, created_at, expires_at, credential_version) VALUES (?1, ?2, ?3, ?4, ?5)",
-  ).bind(crypto.randomUUID(), tokenHash, now, now + SESSION_TTL_SECONDS, version).run();
+  // Bind session issuance to the credential generation that was verified at
+  // login time. A concurrent password rotation therefore cannot mint a session
+  // from a password that has just been revoked.
+  const inserted = await db.prepare(
+    "INSERT INTO sessions (id, token_hash, created_at, expires_at, credential_version) " +
+    "SELECT ?1, ?2, ?3, ?4, credential_version FROM auth_state " +
+    "WHERE id = 'owner' AND credential_version = ?5",
+  ).bind(crypto.randomUUID(), tokenHash, now, now + SESSION_TTL_SECONDS, expectedCredentialVersion).run();
+  if (inserted.meta?.changes !== 1) return null;
   return token;
 }
 
