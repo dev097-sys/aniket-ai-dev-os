@@ -24,6 +24,8 @@ import { handleTaskQueue } from "./consumer.js";
 import { sweepTasks } from "./sweep.js";
 import { handlePlansRoute } from "./plans.js";
 import { listToolCapabilities } from "./tool-registry.js";
+import { handleMemorySyncRoute } from "./sync.js";
+import { handleArtifactsRoute } from "./artifacts.js";
 
 const MAX_PASSWORD_LENGTH = 256;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -157,6 +159,14 @@ export default {
       if (path === "/api/tools") {
         if (request.method !== "GET") return methodNotAllowed("GET");
         return json({ capabilities: listToolCapabilities() });
+      }
+
+      if (path === "/api/sync/memories") {
+        return await handleMemorySyncRoute(request, env);
+      }
+
+      if (path === "/api/artifacts" || path.startsWith("/api/artifacts/")) {
+        return await handleArtifactsRoute(request, env, url);
       }
 
       if (path === "/api/plans" || path.startsWith("/api/plans/")) {
