@@ -81,7 +81,7 @@ async function runTask(db, taskId, provider, attempt) {
   const result = await invokeProvider(provider, {
     taskType: task.agent_type,
     prompt: task.prompt,
-    ...(contextParts.length ? { context: contextParts.join("\\n\\n") } : {}),
+    ...(contextParts.length ? { context: contextParts.join("\n\n") } : {}),
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     timeoutMs: MODEL_TIMEOUT_MS,
   });
