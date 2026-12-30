@@ -179,7 +179,7 @@ async function listMemories(url, db) {
   const where = clauses.length ? "WHERE " + clauses.join(" AND ") : "";
   const result = await db.prepare(
     `SELECT id, project_id, kind, memory_key, content, source_ref, provenance,
-            confidence, status, created_at, updated_at
+            confidence, status, version, created_at, updated_at
      FROM memories ${where}
      ORDER BY updated_at DESC, id DESC
      LIMIT ?`
@@ -208,7 +208,7 @@ async function createMemory(request, db) {
   await db.prepare(
     `INSERT INTO memories
       (id, project_id, kind, memory_key, content, source_ref, provenance,
-       confidence, status, created_at, updated_at)
+       confidence, status, version, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     id, memory.project_id, memory.kind, memory.memory_key, memory.content,
@@ -217,7 +217,7 @@ async function createMemory(request, db) {
 
   const saved = await db.prepare(
     `SELECT id, project_id, kind, memory_key, content, source_ref, provenance,
-            confidence, status, created_at, updated_at
+            confidence, status, version, created_at, updated_at
      FROM memories WHERE id = ?`
   ).bind(id).first();
 
@@ -228,7 +228,7 @@ async function getMemory(id, db) {
   if (!isValidUuid(id)) return json({ error: "not_found" }, 404);
   const memory = await db.prepare(
     `SELECT id, project_id, kind, memory_key, content, source_ref, provenance,
-            confidence, status, created_at, updated_at
+            confidence, status, version, created_at, updated_at
      FROM memories WHERE id = ?`
   ).bind(id).first();
   if (!memory) return json({ error: "not_found" }, 404);
@@ -243,7 +243,7 @@ async function updateMemory(request, id, db) {
 
   const existing = await db.prepare(
     `SELECT id, project_id, kind, memory_key, content, source_ref, provenance,
-            confidence, status, created_at, updated_at
+            confidence, status, version, created_at, updated_at
      FROM memories WHERE id = ?`,
   ).bind(id).first();
   if (!existing) return json({ error: "not_found" }, 404);
@@ -289,7 +289,7 @@ async function updateMemory(request, id, db) {
     db.prepare(
       `INSERT INTO memory_events (id, memory_id, event_type, details_json, created_at)
        VALUES (?, ?, 'UPDATED', ?, ?)`,
-    ).bind(crypto.randomUUID(), id, JSON.stringify({ fields_changed: fields.sort() }), now),
+    ).bind(crypto.randomUUID(), id, JSON.stringify({ fields_changed: fields.sort(), version: Number(existing.version || 1) + 1 }), now),
   ]);
   return getMemory(id, db);
 }
@@ -314,7 +314,7 @@ async function exportMemories(url, db) {
     }
     result = await db.prepare(
       `SELECT id, project_id, kind, memory_key, content, source_ref, provenance,
-              confidence, status, created_at, updated_at
+              confidence, status, version, created_at, updated_at
        FROM memories
        WHERE updated_at < ? OR (updated_at = ? AND id < ?)
        ORDER BY updated_at DESC, id DESC LIMIT ?`,
@@ -322,7 +322,7 @@ async function exportMemories(url, db) {
   } else {
     result = await db.prepare(
       `SELECT id, project_id, kind, memory_key, content, source_ref, provenance,
-              confidence, status, created_at, updated_at
+              confidence, status, version, created_at, updated_at
        FROM memories ORDER BY updated_at DESC, id DESC LIMIT ?`,
     ).bind(limit + 1).all();
   }
