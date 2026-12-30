@@ -1,9 +1,12 @@
-name: Worker validation
+name: Project validation
 
 on:
   push:
     paths:
       - "apps/worker/**"
+      - "apps/local-os/**"
+      - "docs/**"
+      - "README.md"
       - ".github/workflows/worker-validation.yml"
   pull_request:
     paths:
@@ -46,3 +49,18 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
           NO_D1_WARNING: "true"
+
+  local-python-tests:
+    name: Local Python + SQLite test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run standard-library test suite
+        working-directory: apps/local-os
+        run: python -m unittest discover -s tests -v

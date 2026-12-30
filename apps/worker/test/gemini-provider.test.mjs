@@ -227,3 +227,31 @@ test("provider contract rejects credential fields before adapter invocation", as
   );
   assert.equal(called, false);
 });
+
+test("enforces response byte limit while streaming chunked bodies", async () => {
+  const oversized = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(200_000));
+      controller.enqueue(new Uint8Array(100_001));
+    },
+  });
+  const provider = createGeminiProvider({
+    apiKey: "test-secret",
+    fetchImpl: async () => new Response(oversized, { status: 200 }),
+  });
+  await assert.rejects(
+    invokeProvider(provider, request),
+    (error) => error.category === "INVALID_RESPONSE" && /size limit/.test(error.message)
+  );
+});
+
+test("bounds provider error bodies before parsing", async () => {
+  const provider = createGeminiProvider({
+    apiKey: "test-secret",
+    fetchImpl: async () => new Response("x".repeat(20_000), { status: 503 }),
+  });
+  await assert.rejects(
+    invokeProvider(provider, request),
+    (error) => error.category === "TRANSIENT" && !error.message.includes("xxxxx")
+  );
+});

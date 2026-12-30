@@ -75,18 +75,67 @@ These are target capabilities. A capability is not complete until its code, test
 | M7 | Persistent memory API | Merged; local D1/CI tested; remote deployment not verified |
 | M8 | Action policy and owner approval API | Merged; local D1/CI tested |
 | M9 | Durable approval checkpoint and safe workflow resume | Merged 30 Dec 2026; CI passed |
-| M10 | Automatic confirmed-memory context retrieval | In progress on feature branch |
-| Later | Tool registry, specialist agents, orchestrator, IndexedDB sync, UI expansion, evaluation and release hardening | Not yet complete |
+| M10 | Automatic confirmed-memory context retrieval | Merged 30 Dec 2026; exact PR head CI passed |
+| M11 | Bounded provider response streaming, security review and combined Python/Worker CI | In progress on feature branch |\n| Later | Tool registry, specialist agents, orchestrator, IndexedDB sync, UI expansion, evaluation and release hardening | Not yet complete |
 
-## 6. Immediate implementation order
+## 6. Next ten development goals
 
-1. Complete and validate M10 memory retrieval.
-2. Build a reviewed, typed tool registry with read-only internal tools first.
-3. Add a deterministic orchestration contract and task-plan representation.
-4. Add bounded specialist-agent roles only after the tool boundary is stable.
-5. Build memory review/editing and browser IndexedDB synchronisation.
-6. Add evaluation, artifact handling, backup and recovery.
-7. Complete integration/security review and promote a verified release to main.
+| Goal | Milestone | Deliverable | Acceptance condition |
+|---|---|---|---|
+| 1 | M11 | Provider streaming limits, security review and combined Worker/Python CI | Oversized responses are rejected during streaming; both CI jobs pass |
+| 2 | M12 | Owner credential/session lifecycle hardening | High-entropy setup guidance, revoke-all sessions, rotation procedure and regression tests |
+| 3 | M13 | Typed tool registry and capability manifest | Every tool has a schema, permission category, bounded inputs/outputs and explicit owner |
+| 4 | M14 | Deterministic planner and workflow schema | Goals become inspectable, resumable plans with step dependencies and budgets |
+| 5 | M15 | Safe internal tool executor | Read-only project/file metadata tools first; no arbitrary shell or unrestricted network |
+| 6 | M16 | Memory management UI and controls | Owner can review, correct, export and delete memories; provenance and status visible |
+| 7 | M17 | IndexedDB offline-first sync | Local queue, idempotent sync, conflict policy and recovery tests |
+| 8 | M18 | Artifact and document workspace | Upload, parse, create and retrieve bounded artifacts with file-type and size checks |
+| 9 | M19 | Specialist agents and orchestrator | Research, coding and study roles operate through the same tool/policy boundary with token/time budgets |
+| 10 | M20 | Evaluation, observability, backup and release readiness | Task quality checks, privacy-safe logs, tested restore, security gates and tablet usability review |
+
+No goal is complete merely because its code exists. Each requires tests, documentation, CI evidence and integration review.
+
+## 7. How the owner will use the finished product
+
+The finished system is intended to be a browser-based command centre on the Android tablet.
+
+### Daily workflow
+1. Open the private dashboard and sign in.
+2. Create a project or select an existing one.
+3. State the outcome in plain language and attach permitted source files.
+4. Review the proposed plan, scope, data sources, expected artifacts and any actions requiring approval.
+5. Start the task. The orchestrator assigns bounded specialist roles and approved tools.
+6. Watch task state, progress, provider availability and approval requests.
+7. Review the result, source trail and validation report; accept, revise or reject it.
+8. Save useful facts to memory and export the resulting artifacts.
+
+### Example projects
+- **UPSC Intelligence:** analyse only the approved GS-I PYQ corpus, classify trends, produce chapter/topic notes, maintain source references and generate practice sets. Corpus scope must be explicitly configured; it must not silently expand into CSAT or Mains.
+- **SSC CGL preparation:** process user-provided notes and PYQs, build formula sheets, identify recurring question patterns, create revision material and track test mistakes. The system must label predictions as estimates, not guaranteed questions.
+- **Software development:** inspect an authorized GitHub repository, plan a change, create a feature branch, edit code, run tests, open a PR and report the diff. Merge and deployment remain separate gated actions.
+- **Research and knowledge management:** process files, extract claims, keep citations, compare sources, create Obsidian-ready notes and retain confirmed project context.
+- **Personal operations:** maintain task lists, project records and recurring workflows; any external write, financial action or security change remains blocked or approval-gated according to policy.
+
+### What the owner should expect at each stage
+- **Current repository:** foundations and APIs exist, but the local Python worker uses a deterministic stub. The cloud Worker has a Gemini adapter, but production deployment and secret configuration are not verified. There is not yet a general tool executor or complete orchestrator.
+- **First usable release:** private login, task dashboard, real provider-backed bounded tasks, memory management, visible approvals and downloadable artifacts.
+- **Target product:** a reliable tablet-first personal workspace that can plan and execute multi-step research, study and coding work, remember confirmed context, resume interrupted tasks and show evidence for its outputs.
+
+### Owner control
+The system should ask before sending data to a new external service, publishing, deleting, spending money, changing security settings, merging to the release branch or deploying. It must show what it plans to do and what it actually did. The owner can stop tasks, revoke sessions, inspect memory and export or delete stored data.
+
+## 8. Immediate implementation order
+
+1. Complete M11 provider streaming bounds and run both Worker and Python suites in CI.
+2. Implement M12 owner session revocation and credential rotation.
+3. Implement M13 typed tool registry.
+4. Implement M14 deterministic planner.
+5. Implement M15 safe internal tool execution.
+6. Implement M16 memory review and management UI.
+7. Implement M17 offline sync.
+8. Implement M18 artifact workspace.
+9. Implement M19 specialist agents and orchestration.
+10. Implement M20 evaluation, backup, recovery and release gates.
 
 ## 7. Testing and release gates
 

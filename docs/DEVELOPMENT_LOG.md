@@ -196,3 +196,14 @@
 - Safety: memory content is explicitly treated as untrusted reference data, not instructions; no memory content or task prompt is logged; retrieval failure does not discard the task and is logged by error class only.
 - Tests: added unit coverage for extraction, ranking, filtering, context bounds, parameterized query shape and empty prompts; added a consumer/provider integration test for confirmed-memory injection and exclusion of PROPOSED memories.
 - Status: implementation is proposed on this branch; GitHub Actions and review must pass before merging into the integration branch. No deployment, remote migration, live provider request, paid service or billing change.
+
+## Session 021 — M10 merged; M11 security and validation hardening
+- Date: 2026-12-30.
+- M10 PR #10 merged into feat/personal-ai-os-foundation as 4261b3e96b114f30cd474f70865c41cd69363cbd; exact PR head c9ac969f7c0ee7fae785d093f33292fb77d8fa5e passed Worker validation (run 52756676404).
+- M11 branch: m11/security-audit-and-ci.
+- Finding: Gemini response size was checked only after response.text() had buffered the full body. Replaced with streaming byte-counted reads that cancel on overflow; provider error bodies are also bounded before JSON parsing.
+- Added regression tests for oversized chunked success responses and oversized provider error responses.
+- Expanded GitHub Actions to run the local Python + SQLite unittest suite as well as existing Worker/D1 smoke tests when either application, docs, README or workflow changes.
+- Added a security review with conditional threat scenarios, mitigations and explicit unverified deployment items.
+- No deployment, remote migration, live API call, paid service, secret or billing change.
+- Status: M11 branch implementation; merge is gated on CI.
