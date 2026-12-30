@@ -20,11 +20,11 @@ async function getReceipt(db, operationId) {
 }
 
 async function applyOperation(db, operation) {
-  const { operation_id, action, memory_id, base_updated_at } = operation;
+  const { operation_id, action, memory_id, base_version } = operation;
   const normalized = {
     action,
     memory_id,
-    base_updated_at: base_updated_at ?? null,
+    base_version: base_version ?? null,
     memory: action === "UPSERT" ? operation.memory : null,
   };
   const requestHash = await sha256Hex(JSON.stringify(normalized));
@@ -49,12 +49,12 @@ async function applyOperation(db, operation) {
       if (!project) return { operation_id, applied: false, error: "project_not_found" };
     }
     const current = await db.prepare(
-      "SELECT id, updated_at FROM memories WHERE id = ?",
+      "SELECT id, project_id, kind, memory_key, content, source_ref, provenance, confidence, status, version, created_at, updated_at FROM memories WHERE id = ?",
     ).bind(memory_id).first();
-    if ((!current && base_updated_at !== null && base_updated_at !== undefined) ||
-        (current && (base_updated_at === null || base_updated_at === undefined ||
-          Number(base_updated_at) !== Number(current.updated_at)))) {
-      response = { operation_id, memory_id, applied: false, conflict: true, error: "version_conflict" };
+    if ((!current && base_version !== null && base_version !== undefined) ||
+        (current && (base_version === null || base_version === undefined ||
+          Number(base_version) !== Number(current.updated_at)))) {
+      response = { operation_id, memory_id, applied: false, conflict: true, error: "version_conflict", server_memory: current || null };
     } else {
       const createdAt = current ? undefined : now;
       const newUpdatedAt = now;
@@ -64,7 +64,7 @@ async function applyOperation(db, operation) {
         action,
         applied: true,
         created: !current,
-        updated_at: newUpdatedAt,
+        updated_at: newUpdatedAt,\n        version: nextVersion,
       };
       const statements = [
         db.prepare(
@@ -104,8 +104,8 @@ async function applyOperation(db, operation) {
     const current = await db.prepare(
       "SELECT id, updated_at FROM memories WHERE id = ?",
     ).bind(memory_id).first();
-    if (current && (base_updated_at === null || base_updated_at === undefined ||
-        Number(base_updated_at) !== Number(current.updated_at))) {
+    if (current && (base_version === null || base_version === undefined ||
+        Number(base_version) !== Number(current.updated_at))) {
       response = { operation_id, memory_id, action, applied: false, conflict: true, error: "version_conflict" };
     } else {
       const resultBody = {
@@ -156,14 +156,14 @@ export async function handleMemorySyncRoute(request, env) {
     if (!operation || typeof operation !== "object" || Array.isArray(operation)) {
       return json({ error: "invalid_operation" }, 400);
     }
-    const allowed = new Set(["operation_id", "action", "memory_id", "base_updated_at", "memory"]);
+    const allowed = new Set(["operation_id", "action", "memory_id", "base_version", "memory"]);
     if (Object.keys(operation).some((key) => !allowed.has(key)) ||
         !isUuid(operation.operation_id) || !isUuid(operation.memory_id) ||
         !["UPSERT", "DELETE"].includes(operation.action)) {
       return json({ error: "invalid_operation" }, 400);
     }
-    if (operation.base_updated_at !== undefined && operation.base_updated_at !== null &&
-        (!Number.isSafeInteger(operation.base_updated_at) || operation.base_updated_at < 0)) {
+    if (operation.base_version !== undefined && operation.base_version !== null &&
+        (!Number.isSafeInteger(operation.base_version) || operation.base_version < 0)) {
       return json({ error: "invalid_base_version" }, 400);
     }
     if (operation.action === "UPSERT" && (!operation.memory || typeof operation.memory !== "object" ||
@@ -184,7 +184,7 @@ export async function handleMemorySyncRoute(request, env) {
         const normalized = {
           action: operation.action,
           memory_id: operation.memory_id,
-          base_updated_at: operation.base_updated_at ?? null,
+          base_version: operation.base_version ?? null,
           memory: operation.action === "UPSERT" ? operation.memory : null,
         };
         const hash = await sha256Hex(JSON.stringify(normalized));
