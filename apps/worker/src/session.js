@@ -12,40 +12,72 @@ export const LOGIN_MAX_ATTEMPTS = 5;
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-// Creates a session. Only SHA-256(token) is stored; the raw token is
-// returned once so it can be placed in the HttpOnly cookie.
+async function currentCredentialVersion(db) {
+  const row = await db.prepare(
+    "SELECT credential_version FROM auth_state WHERE id = 'owner'",
+  ).first();
+  if (!row || !Number.isSafeInteger(Number(row.credential_version))) {
+    throw new Error("auth_state_missing");
+  }
+  return Number(row.credential_version);
+}
+
+// Only a token hash is stored. The version binds every session to the current
+// owner credential generation, so one atomic generation bump revokes all sessions.
 export async function createSession(env) {
   const db = env.aniket_ai_os_db;
   const token = randomTokenHex(32);
   const tokenHash = await sha256Hex(token);
   const now = nowSeconds();
+  const version = await currentCredentialVersion(db);
   await db.prepare("DELETE FROM sessions WHERE expires_at <= ?1").bind(now).run();
-  await db
-    .prepare(
-      "INSERT INTO sessions (id, token_hash, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
-    )
-    .bind(crypto.randomUUID(), tokenHash, now, now + SESSION_TTL_SECONDS)
-    .run();
+  await db.prepare(
+    "INSERT INTO sessions (id, token_hash, created_at, expires_at, credential_version) VALUES (?1, ?2, ?3, ?4, ?5)",
+  ).bind(crypto.randomUUID(), tokenHash, now, now + SESSION_TTL_SECONDS, version).run();
   return token;
 }
 
 export async function findSession(request, env) {
   const token = getCookie(request, COOKIE_NAME);
-  if (!token || token.length !== 64) return null;
-  const row = await env.aniket_ai_os_db
-    .prepare("SELECT id, expires_at FROM sessions WHERE token_hash = ?1 AND expires_at > ?2")
-    .bind(await sha256Hex(token), nowSeconds())
-    .first();
+  if (!token || token.length !== 64 || !/^[0-9a-f]{64}$/i.test(token)) return null;
+  const row = await env.aniket_ai_os_db.prepare(
+    "SELECT s.id, s.created_at, s.expires_at, s.credential_version " +
+    "FROM sessions s JOIN auth_state a ON a.id = 'owner' " +
+    "AND s.credential_version = a.credential_version " +
+    "WHERE s.token_hash = ?1 AND s.expires_at > ?2",
+  ).bind(await sha256Hex(token), nowSeconds()).first();
   return row || null;
 }
 
 export async function destroySession(request, env) {
   const token = getCookie(request, COOKIE_NAME);
-  if (!token) return;
-  await env.aniket_ai_os_db
-    .prepare("DELETE FROM sessions WHERE token_hash = ?1")
-    .bind(await sha256Hex(token))
-    .run();
+  if (!token || token.length !== 64 || !/^[0-9a-f]{64}$/i.test(token)) return;
+  await env.aniket_ai_os_db.prepare(
+    "DELETE FROM sessions WHERE token_hash = ?1",
+  ).bind(await sha256Hex(token)).run();
+}
+
+export async function listSessions(request, env) {
+  const current = await findSession(request, env);
+  const result = await env.aniket_ai_os_db.prepare(
+    "SELECT id, created_at, expires_at FROM sessions WHERE expires_at > ?1 ORDER BY created_at DESC, id DESC LIMIT 50",
+  ).bind(nowSeconds()).all();
+  return (result.results || []).map((row) => ({
+    id: row.id,
+    created_at: row.created_at,
+    expires_at: row.expires_at,
+    current: Boolean(current && current.id === row.id),
+  }));
+}
+
+export async function revokeAllSessions(env) {
+  const now = nowSeconds();
+  await env.aniket_ai_os_db.batch([
+    env.aniket_ai_os_db.prepare(
+      "UPDATE auth_state SET credential_version = credential_version + 1, updated_at = ?1 WHERE id = 'owner'",
+    ).bind(now),
+    env.aniket_ai_os_db.prepare("DELETE FROM sessions"),
+  ]);
 }
 
 // Shared guard. Returns null when the request has a valid session,
