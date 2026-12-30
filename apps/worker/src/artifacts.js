@@ -3,6 +3,9 @@ import { json, readJsonBody, sha256Hex } from "./security.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ARTIFACT_BODY_BYTES = 56 * 1024;
 const MAX_ARTIFACT_CONTENT_CHARS = 50000;
+const MAX_ARTIFACT_COUNT = 500;
+const MAX_ARTIFACT_STORE_BYTES = 25 * 1024 * 1024;
+const utf8 = new TextEncoder();
 const MEDIA_TYPES = new Set(["text/plain", "text/markdown", "application/json"]);
 const FIELDS = new Set(["name", "media_type", "content", "project_id", "task_id"]);
 
@@ -103,6 +106,13 @@ async function createArtifact(request, env) {
   const checked = validateArtifactInput(body.data);
   if (checked.error) return json({ error: checked.error }, 400);
   const artifact = checked.value;
+  const usage = await env.aniket_ai_os_db.prepare(
+    "SELECT COUNT(*) AS count, COALESCE(SUM(length(CAST(content AS BLOB))), 0) AS bytes FROM artifacts",
+  ).first();
+  if (Number(usage?.count || 0) >= MAX_ARTIFACT_COUNT ||
+      Number(usage?.bytes || 0) + utf8.encode(artifact.content).byteLength > MAX_ARTIFACT_STORE_BYTES) {
+    return json({ error: "artifact_storage_limit" }, 413);
+  }
   const linkError = await validateLinks(env.aniket_ai_os_db, artifact);
   if (linkError) return json({ error: linkError }, 404);
   const id = crypto.randomUUID();
@@ -152,6 +162,12 @@ async function updateArtifact(request, id, db) {
   });
   if (checked.error) return json({ error: checked.error }, 400);
   const artifact = checked.value;
+  const usage = await db.prepare(
+    "SELECT COALESCE(SUM(length(CAST(content AS BLOB))), 0) AS bytes FROM artifacts WHERE id <> ?",
+  ).bind(id).first();
+  if (Number(usage?.bytes || 0) + utf8.encode(artifact.content).byteLength > MAX_ARTIFACT_STORE_BYTES) {
+    return json({ error: "artifact_storage_limit" }, 413);
+  }
   const linkError = await validateLinks(db, artifact);
   if (linkError) return json({ error: linkError }, 404);
   const now = Math.floor(Date.now() / 1000);
