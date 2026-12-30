@@ -97,6 +97,8 @@ echo "Running memory API smoke tests..."
 bash scripts/smoke-memory.sh
 echo "Running approval API smoke tests..."
 bash scripts/smoke-approvals.sh
+echo "Running tool registry, planner and read-only executor smoke tests..."
+bash scripts/smoke-plans.sh
 echo "Running queue-consumer smoke tests..."
 bash scripts/smoke-queue.sh
 echo "Running scheduled recovery-sweep smoke tests..."
