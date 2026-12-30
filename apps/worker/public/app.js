@@ -829,6 +829,7 @@ async function refreshArtifacts() {
     catch (e) { $('#artifact-msg').textContent = 'Offline artifact cache is unavailable.'; return; }
   }
   artifactRows = items;
+  if (!navigator.onLine) $('#artifact-msg').textContent = 'Offline: cached artifact metadata is visible, but content, edits and downloads require a connection.';
   const list = $('#artifacts');
   list.replaceChildren();
   if (!items.length) list.append(el('p', 'No artifacts yet.', 'muted'));
@@ -845,6 +846,9 @@ async function refreshArtifacts() {
     edit.addEventListener('click', () => editArtifact(artifact.id));
     const remove = el('button', 'Delete', 'secondary');
     remove.addEventListener('click', () => deleteArtifact(artifact.id));
+    download.disabled = !navigator.onLine;
+    edit.disabled = !navigator.onLine;
+    remove.disabled = !navigator.onLine;
     actions.append(download, edit, remove);
     card.append(actions);
     list.append(card);
@@ -884,6 +888,7 @@ async function saveArtifact() {
     ...(id ? { expected_version: Number($('#artifact-base-version').value) } : {})
   };
   if (!payload.name || !payload.content) { $('#artifact-msg').textContent = 'Name and content are required.'; return; }
+  if (!navigator.onLine) { $('#artifact-msg').textContent = 'Artifact content editing requires an online connection; this workspace caches metadata only.'; return; }
   $('#artifact-save').disabled = true;
   try {
     const r = await api(id ? '/api/artifacts/' + encodeURIComponent(id) : '/api/artifacts', {
