@@ -157,18 +157,21 @@ async function updateArtifact(request, id, db) {
   const now = Math.floor(Date.now() / 1000);
   const digest = await sha256Hex(artifact.content);
   const version = Number(existing.version) + 1;
-  const updated = await db.prepare(
-    `UPDATE artifacts SET project_id = ?, task_id = ?, name = ?, media_type = ?, content = ?,
-     content_sha256 = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
-  ).bind(artifact.project_id, artifact.task_id, artifact.name, artifact.media_type,
-    artifact.content, digest, now, id, expectedVersion).run();
-  if (updated.meta?.changes !== 1) {
+  const updated = await db.batch([
+    db.prepare(
+      `UPDATE artifacts SET project_id = ?, task_id = ?, name = ?, media_type = ?, content = ?,
+       content_sha256 = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
+    ).bind(artifact.project_id, artifact.task_id, artifact.name, artifact.media_type,
+      artifact.content, digest, now, id, expectedVersion),
+    db.prepare(
+      `INSERT INTO artifact_events (id, artifact_id, event_type, details_json, created_at)
+       SELECT ?, ?, 'UPDATED', ?, ? WHERE changes() = 1`,
+    ).bind(crypto.randomUUID(), id, JSON.stringify({ version, media_type: artifact.media_type }), now),
+  ]);
+  if (updated[0]?.meta?.changes !== 1) {
     const current = await db.prepare("SELECT version FROM artifacts WHERE id = ?").bind(id).first();
     return json({ error: "version_conflict", server_version: current?.version ?? null }, 409);
   }
-  await db.prepare(
-    "INSERT INTO artifact_events (id, artifact_id, event_type, details_json, created_at) VALUES (?, ?, 'UPDATED', ?, ?)",
-  ).bind(crypto.randomUUID(), id, JSON.stringify({ version, media_type: artifact.media_type }), now).run();
   return getArtifact(id, db);
 }
 
