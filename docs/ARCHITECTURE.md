@@ -175,7 +175,7 @@ A plan uses a D1 lease to prevent concurrent runs, records each step's state and
 This is not a general-purpose executor. There is no shell, filesystem write, unrestricted network, email, external write, financial action or security-change capability. Owner approval records do not expand this allowlist. External side effects remain a separate future milestone requiring new threat modelling and immediate approval rechecks.
 
 
-## Memory management and revision contract (M16; feature branch, CI pending)
+## Memory management and revision contract (M16; merged in PR #14; exact-head CI passed)
 
 The `memories` table has a monotonic `version` field (migration 0009). Creation, owner edits, sync edits and deletion are represented in `memory_events`. Owner PATCH requires `expected_version`; update SQL includes `WHERE id = ? AND version = ?`, and the audit event is committed in the same D1 batch. A stale edit returns 409 with the current server memory.
 
@@ -183,7 +183,7 @@ The owner API supports create/list/get/update/delete and cursor-paginated export
 
 Only CONFIRMED memories enter provider context. Owner edits do not implicitly convert PROPOSED/UNKNOWN material to CONFIRMED; status remains an explicit field subject to the shared memory validator.
 
-## Offline memory synchronisation (M17; feature branch, CI pending)
+## Offline memory synchronisation (M17; merged in PR #14; exact-head CI passed)
 
 The browser uses IndexedDB stores `memory_cache`, `pending_ops`, `sync_conflicts` and `artifact_cache`. Pending memory work is capped at 100 operations and 2 MiB and sent to `POST /api/sync/memories` in batches of 20 or fewer.
 
@@ -193,13 +193,13 @@ The scheduled sweep removes receipts older than 90 days. An expired receipt does
 
 Offline sync covers **memory records only**. Artifact metadata is cached, but content edits/downloads require online connectivity. Tasks, plans, agent runs, evaluations and arbitrary files are not synced through this protocol. IndexedDB is scoped to one browser profile/device and must not be treated as a remote backup.
 
-## Artifact workspace (M18; feature branch, CI pending)
+## Artifact workspace (M18; merged in PR #14; exact-head CI passed)
 
 Migration 0010 adds `artifacts` and `artifact_events`. Only `text/plain`, `text/markdown` and valid `application/json` are accepted. Each artifact is limited to 50,000 characters; total storage is capped at 500 records and 25 MiB of UTF-8 content. Content is hashed with SHA-256 and updates carry a revision. PATCH requires `expected_version` and writes the audit event in the same batch.
 
 The API exposes create/list/get/update/delete. It is D1-backed to avoid adding a paid object-storage dependency. There are no binary uploads, PDF/Office parsers, OCR or R2 bindings in M18. The artifact list caches metadata in IndexedDB only; artifact content is not available offline.
 
-## Specialist role registry (M19; feature branch, CI pending)
+## Specialist role registry (M19; merged in PR #14; exact-head CI passed)
 
 Migration 0011 adds `agent_runs` and `agent_run_events`. The registry is server-owned and includes general, research, study and coding roles. Task creation records exactly one specialist role/run and dispatches through the existing queue. The consumer inserts the trusted role policy into bounded provider context, then uses the existing provider adapter and confirmed-memory retrieval.
 
@@ -207,7 +207,7 @@ Role profiles have prompt/context/output/time limits. They grant no external too
 
 M19 is single-specialist-per-task, **not** a multi-agent orchestrator. The roles do not collaborate or delegate and have no GitHub/filesystem execution privilege.
 
-## Deterministic evaluations and aggregate diagnostics (M20; feature branch, CI pending)
+## Deterministic evaluations and aggregate diagnostics (M20; merged in PR #14; exact-head CI passed; post-merge run pending)
 
 Migration 0012 stores versioned evaluation runs. The evaluator checks task completion, non-empty output, output length, provider metadata and a minimum-substance heuristic. Results are PASS/WARN/FAIL with per-check evidence and a score. The score measures those deterministic conditions only; it does not establish factual accuracy, source quality, reasoning quality or safety.
 
@@ -217,4 +217,4 @@ Migration 0012 stores versioned evaluation runs. The evaluator checks task compl
 
 `scripts/backup-local.sh` calls Wrangler D1 export with `--local`, writes a mode-0600 SQL dump in an ignored backup folder, and prints the output checksum. `scripts/verify_backup.py` restores a dump into a temporary SQLite database and runs integrity, foreign-key and required-table checks. Its tests use synthetic SQL fixtures. The actual local export command has not been run against the owner's local database, and no remote database was exported or restored.
 
-`scripts/release-check.sh` validates sequential migrations, JavaScript/shell/Python syntax, tracked-secret hygiene and the local-only backup command. CI is still required on the exact M16–M20 PR head before these additions are merged. No deployment, remote D1 migration, paid service or secret rotation is part of this feature branch.
+`scripts/release-check.sh` validates sequential migrations, JavaScript/shell/Python syntax, tracked-secret hygiene and the local-only backup command. The exact PR #14 head passed CI and has been merged into the integration branch; the post-merge integration workflow is pending. No deployment, remote D1 migration, paid service or secret rotation is part of this change.
