@@ -118,17 +118,26 @@ async function createArtifact(request, env) {
   const id = crypto.randomUUID();
   const now = Math.floor(Date.now() / 1000);
   const digest = await sha256Hex(artifact.content);
-  await env.aniket_ai_os_db.batch([
+  const inserted = await env.aniket_ai_os_db.batch([
     env.aniket_ai_os_db.prepare(
       `INSERT INTO artifacts
        (id, project_id, task_id, name, media_type, content, content_sha256, version, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-    ).bind(id, artifact.project_id, artifact.task_id, artifact.name, artifact.media_type,
-      artifact.content, digest, now, now),
+       SELECT ?, ?, ?, ?, ?, ?, ?, 1, ?, ?
+       WHERE (SELECT COUNT(*) FROM artifacts) < ?
+         AND (SELECT COALESCE(SUM(length(CAST(content AS BLOB))), 0) FROM artifacts)
+             + length(CAST(? AS BLOB)) <= ?`,
+    ).bind(
+      id, artifact.project_id, artifact.task_id, artifact.name, artifact.media_type,
+      artifact.content, digest, now, now, MAX_ARTIFACT_COUNT, artifact.content, MAX_ARTIFACT_STORE_BYTES,
+    ),
     env.aniket_ai_os_db.prepare(
-      "INSERT INTO artifact_events (id, artifact_id, event_type, details_json, created_at) VALUES (?, ?, 'CREATED', ?, ?)",
+      `INSERT INTO artifact_events (id, artifact_id, event_type, details_json, created_at)
+       SELECT ?, ?, 'CREATED', ?, ? WHERE changes() = 1`,
     ).bind(crypto.randomUUID(), id, JSON.stringify({ version: 1, media_type: artifact.media_type }), now),
   ]);
+  if (inserted[0]?.meta?.changes !== 1) {
+    return json({ error: "artifact_storage_limit" }, 413);
+  }
   return json({ id, created: true, version: 1, content_sha256: digest }, 201);
 }
 
@@ -176,9 +185,14 @@ async function updateArtifact(request, id, db) {
   const updated = await db.batch([
     db.prepare(
       `UPDATE artifacts SET project_id = ?, task_id = ?, name = ?, media_type = ?, content = ?,
-       content_sha256 = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
-    ).bind(artifact.project_id, artifact.task_id, artifact.name, artifact.media_type,
-      artifact.content, digest, now, id, expectedVersion),
+       content_sha256 = ?, version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ?
+         AND (SELECT COALESCE(SUM(length(CAST(content AS BLOB))), 0) FROM artifacts WHERE id <> ?)
+             + length(CAST(? AS BLOB)) <= ?`,
+    ).bind(
+      artifact.project_id, artifact.task_id, artifact.name, artifact.media_type,
+      artifact.content, digest, now, id, expectedVersion, id, artifact.content, MAX_ARTIFACT_STORE_BYTES,
+    ),
     db.prepare(
       `INSERT INTO artifact_events (id, artifact_id, event_type, details_json, created_at)
        SELECT ?, ?, 'UPDATED', ?, ? WHERE changes() = 1`,
@@ -186,7 +200,10 @@ async function updateArtifact(request, id, db) {
   ]);
   if (updated[0]?.meta?.changes !== 1) {
     const current = await db.prepare("SELECT version FROM artifacts WHERE id = ?").bind(id).first();
-    return json({ error: "version_conflict", server_version: current?.version ?? null }, 409);
+    if (!current || Number(current.version) !== expectedVersion) {
+      return json({ error: "version_conflict", server_version: current?.version ?? null }, 409);
+    }
+    return json({ error: "artifact_storage_limit" }, 413);
   }
   return getArtifact(id, db);
 }
