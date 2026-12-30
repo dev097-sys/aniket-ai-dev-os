@@ -50,6 +50,35 @@
         <div id="approvals"></div>
       </section>
 
+      <section class="panel" id="plans-panel">
+        <div class="row">
+          <h2>Read-only plans</h2>
+          <button id="plan-refresh" class="secondary">Refresh plans</button>
+        </div>
+        <p class="muted">Create a small, inspectable workflow using only registered internal read tools. No shell, external network or write actions are available here.</p>
+        <label for="plan-goal">Outcome</label>
+        <input id="plan-goal" maxlength="800" placeholder="e.g. Review my latest tasks and study memories">
+        <label for="plan-memory-query">Optional confirmed-memory search</label>
+        <input id="plan-memory-query" maxlength="120" placeholder="e.g. UPSC or study">
+        <div class="row">
+          <button id="plan-create">Create plan</button>
+          <span class="muted">Tasks are included by default.</span>
+        </div>
+        <p id="plan-msg" class="muted"></p>
+        <div id="plans"></div>
+      </section>
+
+      <section class="panel" id="security-panel">
+        <div class="row">
+          <h2>Session security</h2>
+          <button id="session-refresh" class="secondary">Refresh sessions</button>
+        </div>
+        <p class="muted">See active sessions and revoke every device. Password-secret rotation is performed through Cloudflare's secret controls, not in this dashboard.</p>
+        <div id="sessions"></div>
+        <button id="revoke-sessions" class="secondary">Revoke all sessions</button>
+        <p id="security-msg" class="muted"></p>
+      </section>
+
       <button id="logout" class="secondary">Log out</button>
     </div>
   </main>
