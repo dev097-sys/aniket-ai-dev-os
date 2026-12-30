@@ -2,7 +2,7 @@
 
 **Branch:** `m16-m20/memory-sync-artifacts-agents-eval`  
 **Base:** integration branch after M12–M15  
-**State:** merged into `feat/personal-ai-os-foundation` in PR #14 as commit `eeaf77be1cfbcaf5a8e849b57da409f9fc8741b4`. Exact-head CI passed both required jobs. The post-merge integration workflow is pending at the time of this update. Not deployed. Migrations 0009–0012 have not been applied to remote D1.
+**State:** merged into `feat/personal-ai-os-foundation` in PR #14 as commit `eeaf77be1cfbcaf5a8e849b57da409f9fc8741b4`. Exact-head CI passed both required jobs. The post-merge integration workflow passed on 30 Dec 2026. Not deployed. Migrations 0009–0012 have not been applied to remote D1.
 
 This block completes useful foundations for memory management, memory-only offline synchronization, text artifacts, specialist task roles, deterministic evaluation, aggregate diagnostics and local backup verification. It does not yet deliver a general multi-agent autonomous executor or full document ingestion pipeline.
 
