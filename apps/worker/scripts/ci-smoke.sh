@@ -87,8 +87,6 @@ if [[ "$ready" -ne 1 ]]; then
 fi
 
 export BASE
-echo "Running authentication smoke tests..."
-bash scripts/smoke-auth.sh
 echo "Running origin-validation smoke tests..."
 bash scripts/smoke-origin.sh
 echo "Running task API smoke tests..."
@@ -103,5 +101,7 @@ echo "Running queue-consumer smoke tests..."
 bash scripts/smoke-queue.sh
 echo "Running scheduled recovery-sweep smoke tests..."
 bash scripts/smoke-sweep.sh
+echo "Running authentication and credential-lifecycle smoke tests last..."
+bash scripts/smoke-auth.sh
 
 echo "All Worker smoke suites passed."
