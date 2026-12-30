@@ -8,7 +8,7 @@ These four milestones create a controlled foundation for security lifecycle, too
 
 ## M12 — owner session lifecycle
 
-Migration `0007_owner_credentials_and_session_generation.sql` adds a single-owner credential-generation record and binds every session row to the generation current when the login password was verified.
+Migration `0007_add_session_generation.sql` adds a single-owner credential-generation record and binds every session row to the generation current when the login password was verified.
 
 The session creation query uses `INSERT … SELECT` guarded by that generation. If the generation changes between password verification and session creation, no session is issued. This prevents a login that began with the old credential from silently creating a fresh session after global revocation.
 
