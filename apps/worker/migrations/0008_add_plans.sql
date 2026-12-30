@@ -17,6 +17,7 @@ CREATE TABLE plans (
 CREATE TABLE plan_steps (
   id TEXT PRIMARY KEY,
   plan_id TEXT NOT NULL,
+  step_key TEXT NOT NULL,
   step_order INTEGER NOT NULL,
   tool_id TEXT NOT NULL,
   input_json TEXT NOT NULL,
@@ -28,7 +29,8 @@ CREATE TABLE plan_steps (
   started_at INTEGER,
   completed_at INTEGER,
   FOREIGN KEY (plan_id) REFERENCES plans(id) ON DELETE CASCADE,
-  UNIQUE (plan_id, step_order)
+  UNIQUE (plan_id, step_order),
+  UNIQUE (plan_id, step_key)
 );
 
 CREATE TABLE plan_events (
