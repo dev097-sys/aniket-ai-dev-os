@@ -207,3 +207,19 @@
 - Added a security review with conditional threat scenarios, mitigations and explicit unverified deployment items.
 - No deployment, remote migration, live API call, paid service, secret or billing change.
 - Status: M11 branch implementation; merge is gated on CI.
+
+
+## Session 022 — M16–M20 implementation batch
+
+- Date: 2026-12-30.
+- Base: M12–M15 merge commit `4c728ef483a9dbac9f47a5d065c8a2b6ba7c8c8e` on `feat/personal-ai-os-foundation`.
+- Feature branch: `m16-m20/memory-sync-artifacts-agents-eval`.
+- M16: added owner memory PATCH with revision compare-and-swap, paginated JSON export, memory revision numbers, UI edit/delete/search/filter/export and conflict resolution. Memory create/update/delete audit events are written with their mutations.
+- M17: added IndexedDB memory cache, capped local outbox (100 operations / 2 MiB), batched idempotent UPSERT/DELETE API, operation receipts, atomic version compare-and-swap and server/local conflict resolution. Scheduled cleanup retains receipts for 90 days. This sync protocol covers memories only.
+- M18: added a D1 text/Markdown/JSON artifact workspace with SHA-256 hashes, optimistic version checks, audit events, 50,000-character per-item limit, 500-item cap and 25 MiB aggregate content cap. No binary/PDF/Office parser, OCR, R2 or artifact content offline sync.
+- M19: added general/research/study/coding specialist role profiles and durable task-linked run ledger. Each task runs one role under the shared provider, memory and policy boundaries; no shell, unrestricted network, external tools or multi-agent delegation.
+- M20: added deterministic task completeness checks, aggregate-only diagnostics, local D1 SQL export helper, isolated SQLite restore/integrity verifier and source/release hygiene script.
+- Added unit tests and three new local D1 smoke suites; expanded CI to run release hygiene, backup restore unit tests and complete local D1/Worker integration tests.
+- Documentation updated: Master Blueprint, Architecture, Roadmap, User Guide and M16–M20 implementation notes.
+- Status: implementation is on a feature branch; exact-head CI and integration review are still pending. No production deployment, remote D1 migration, Cloudflare secret change, paid service or billing activation was performed. The local backup command has not been run against the owner's actual database; restore unit tests use synthetic SQL.
+- Next: run source checks and full exact-head GitHub Actions. Fix all failures before PR merge.

@@ -1,4 +1,4 @@
-## Authentication and session lifecycle (M4/M12; CI/local validation pending for M12)
+## Authentication and session lifecycle (M4/M12; merged in PR #12, CI passed; production not verified)
 
 **Owner model.** One owner and one shared password. There are no user accounts, roles or self-service reset.
 
@@ -142,7 +142,7 @@ Memory records are explicitly labelled as untrusted reference data. The provider
 This is retrieval assistance, not a guarantee of factual correctness. The system does not yet provide owner-facing memory editing/version history, IndexedDB offline sync, semantic embeddings, or a complete memory review interface.
 
 
-## Typed capability registry (M13; implementation pending CI)
+## Typed capability registry (M13; merged in PR #12, CI passed)
 
 `src/tool-registry.js` defines a static server-owned capability manifest. A caller may select a registered tool ID but cannot add a handler, widen a schema, change its permission category or submit trusted approval metadata. Each definition names an owner, version, capability, strict input/output shape, input/output byte limits, and whether it has side effects or network access.
 
@@ -153,7 +153,7 @@ The initial enabled tools are limited to:
 
 All three are read-only and do not access external networks. `GET /api/tools` exposes the authenticated manifest. No shell, arbitrary code, open URL, write or financial tool is registered.
 
-## Deterministic plan schema (M14; implementation pending CI)
+## Deterministic plan schema (M14; merged in PR #12, CI passed)
 
 `src/planner.js` validates a goal and an explicit ordered step list. Each step references a tool ID and schema-checked input. Dependencies may refer only to earlier steps, so forward references and dependency cycles are rejected. Only registered, enabled, internal read-only tools are accepted.
 
@@ -166,10 +166,55 @@ The current plan ceilings are 12 steps, 16,000 aggregate input bytes, 48,000 est
 
 Migration 0008 adds plans, plan_steps (with stable step keys) and plan_events. There is not yet a natural-language-to-plan generator or visual plan editor; the caller supplies explicit steps.
 
-## Bounded internal executor (M15; implementation pending CI)
+## Bounded internal executor (M15; merged in PR #12, CI passed)
 
 `src/tool-executor.js` performs only the three handlers in the M13 registry. It revalidates tool identity and input at execution time, uses parameterized D1 queries, escapes LIKE wildcards for memory search, filters memories to CONFIRMED and enforces per-tool output sizes. The executor does not accept model-generated SQL or arbitrary code.
 
 A plan uses a D1 lease to prevent concurrent runs, records each step's state and result, pauses safely on failure or budget exhaustion, and supports replay of a completed plan without redoing its reads. Since all currently registered capabilities are reads, a stale RUNNING step can be retried without duplicating an external side effect.
 
 This is not a general-purpose executor. There is no shell, filesystem write, unrestricted network, email, external write, financial action or security-change capability. Owner approval records do not expand this allowlist. External side effects remain a separate future milestone requiring new threat modelling and immediate approval rechecks.
+
+
+## Memory management and revision contract (M16; feature branch, CI pending)
+
+The `memories` table has a monotonic `version` field (migration 0009). Creation, owner edits, sync edits and deletion are represented in `memory_events`. Owner PATCH requires `expected_version`; update SQL includes `WHERE id = ? AND version = ?`, and the audit event is committed in the same D1 batch. A stale edit returns 409 with the current server memory.
+
+The owner API supports create/list/get/update/delete and cursor-paginated export. Export has a bounded page size and stable ordering by `updated_at, id`. It includes provenance, status, certainty and revision so an exported record remains interpretable outside the app.
+
+Only CONFIRMED memories enter provider context. Owner edits do not implicitly convert PROPOSED/UNKNOWN material to CONFIRMED; status remains an explicit field subject to the shared memory validator.
+
+## Offline memory synchronisation (M17; feature branch, CI pending)
+
+The browser uses IndexedDB stores `memory_cache`, `pending_ops`, `sync_conflicts` and `artifact_cache`. Pending memory work is capped at 100 operations and 2 MiB and sent to `POST /api/sync/memories` in batches of 20 or fewer.
+
+Migration 0009 creates `sync_operations` with operation ID, normalized request hash, stored response and creation timestamp. Operation IDs are immutable idempotency keys. The server performs version-conditional updates/deletes and receipt/event writes in a D1 batch. This is compare-and-swap, not timestamp last-write-wins. A duplicate request returns its saved receipt; a stale revision returns a conflict containing the current server copy. Reusing an operation ID with a different payload is rejected.
+
+The scheduled sweep removes receipts older than 90 days. An expired receipt does not authorize an old write: an existing memory with a newer version still rejects a stale operation. The client offers explicit server/local conflict choices, including confirmation before deleting a newer server revision.
+
+Offline sync covers **memory records only**. Artifact metadata is cached, but content edits/downloads require online connectivity. Tasks, plans, agent runs, evaluations and arbitrary files are not synced through this protocol. IndexedDB is scoped to one browser profile/device and must not be treated as a remote backup.
+
+## Artifact workspace (M18; feature branch, CI pending)
+
+Migration 0010 adds `artifacts` and `artifact_events`. Only `text/plain`, `text/markdown` and valid `application/json` are accepted. Each artifact is limited to 50,000 characters; total storage is capped at 500 records and 25 MiB of UTF-8 content. Content is hashed with SHA-256 and updates carry a revision. PATCH requires `expected_version` and writes the audit event in the same batch.
+
+The API exposes create/list/get/update/delete. It is D1-backed to avoid adding a paid object-storage dependency. There are no binary uploads, PDF/Office parsers, OCR or R2 bindings in M18. The artifact list caches metadata in IndexedDB only; artifact content is not available offline.
+
+## Specialist role registry (M19; feature branch, CI pending)
+
+Migration 0011 adds `agent_runs` and `agent_run_events`. The registry is server-owned and includes general, research, study and coding roles. Task creation records exactly one specialist role/run and dispatches through the existing queue. The consumer inserts the trusted role policy into bounded provider context, then uses the existing provider adapter and confirmed-memory retrieval.
+
+Role profiles have prompt/context/output/time limits. They grant no external tool, shell, unrestricted network or side-effect permission. Run status updates are conditional on the current task attempt so a stale worker cannot overwrite a newer attempt's ledger.
+
+M19 is single-specialist-per-task, **not** a multi-agent orchestrator. The roles do not collaborate or delegate and have no GitHub/filesystem execution privilege.
+
+## Deterministic evaluations and aggregate diagnostics (M20; feature branch, CI pending)
+
+Migration 0012 stores versioned evaluation runs. The evaluator checks task completion, non-empty output, output length, provider metadata and a minimum-substance heuristic. Results are PASS/WARN/FAIL with per-check evidence and a score. The score measures those deterministic conditions only; it does not establish factual accuracy, source quality, reasoning quality or safety.
+
+`GET /api/diagnostics` returns aggregate counts for task, memory, plan, agent, artifact, evaluation, outbox and sync-receipt stores. It does not return prompt or document content.
+
+## Local backup and release checks (M20; feature branch, CI pending)
+
+`scripts/backup-local.sh` calls Wrangler D1 export with `--local`, writes a mode-0600 SQL dump in an ignored backup folder, and prints the output checksum. `scripts/verify_backup.py` restores a dump into a temporary SQLite database and runs integrity, foreign-key and required-table checks. Its tests use synthetic SQL fixtures. The actual local export command has not been run against the owner's local database, and no remote database was exported or restored.
+
+`scripts/release-check.sh` validates sequential migrations, JavaScript/shell/Python syntax, tracked-secret hygiene and the local-only backup command. CI is still required on the exact M16–M20 PR head before these additions are merged. No deployment, remote D1 migration, paid service or secret rotation is part of this feature branch.

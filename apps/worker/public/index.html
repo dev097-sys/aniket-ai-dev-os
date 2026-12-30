@@ -26,6 +26,14 @@
         <input id="title" maxlength="200">
         <label for="prompt">Instructions</label>
         <textarea id="prompt" rows="5" maxlength="8000"></textarea>
+        <label for="agent-type">Specialist role</label>
+        <select id="agent-type">
+          <option value="general">General assistant</option>
+          <option value="research">Research specialist</option>
+          <option value="study">Study specialist</option>
+          <option value="coding">Coding specialist</option>
+        </select>
+        <p id="agent-help" class="muted">All roles use the same provider, memory, authentication and policy boundaries.</p>
         <button id="submit">Submit task</button>
         <p id="task-msg" class="muted"></p>
         <p class="muted">AI runs only through the server-configured provider. There is no paid fallback. Sensitive and destructive actions are paused for your approval.</p>
@@ -77,6 +85,105 @@
         <div id="sessions"></div>
         <button id="revoke-sessions" class="secondary">Revoke all sessions</button>
         <p id="security-msg" class="muted"></p>
+      </section>
+
+      <section class="panel" id="memory-panel">
+        <div class="row">
+          <h2>Memory library</h2>
+          <div class="row">
+            <span id="memory-connection" class="badge">Checking offline storage</span>
+            <button id="memory-refresh" class="secondary">Refresh</button>
+            <button id="memory-export" class="secondary">Export JSON</button>
+          </div>
+        </div>
+        <p class="muted">Review, correct and delete saved memories. Offline edits are queued locally (up to 100 changes / 2 MiB) and synchronized with version checks when the connection returns.</p>
+        <div class="memory-filters">
+          <input id="memory-search" maxlength="200" placeholder="Search memory content or source">
+          <select id="memory-kind-filter">
+            <option value="">All kinds</option>
+            <option value="PERSONAL_PREFERENCE">Personal preference</option>
+            <option value="PROJECT">Project</option>
+            <option value="KNOWLEDGE">Knowledge</option>
+            <option value="PROCEDURAL">Procedural</option>
+            <option value="EPISODIC">Episodic</option>
+          </select>
+          <select id="memory-status-filter">
+            <option value="">All statuses</option>
+            <option value="CONFIRMED">Confirmed</option>
+            <option value="PROPOSED">Proposed</option>
+            <option value="UNKNOWN">Unknown</option>
+            <option value="SUPERSEDED">Superseded</option>
+            <option value="REJECTED">Rejected</option>
+          </select>
+        </div>
+        <h3 id="memory-form-title">Add a memory</h3>
+        <input id="memory-edit-id" type="hidden">
+        <input id="memory-base-version" type="hidden">
+        <label for="memory-key">Memory key (optional)</label>
+        <input id="memory-key" maxlength="120" placeholder="e.g. study.preference">
+        <label for="memory-kind">Kind</label>
+        <select id="memory-kind">
+          <option value="KNOWLEDGE">Knowledge</option>
+          <option value="PROJECT">Project</option>
+          <option value="PERSONAL_PREFERENCE">Personal preference</option>
+          <option value="PROCEDURAL">Procedural</option>
+          <option value="EPISODIC">Episodic</option>
+        </select>
+        <label for="memory-status">Status</label>
+        <select id="memory-status">
+          <option value="CONFIRMED">Confirmed</option>
+          <option value="PROPOSED">Proposed</option>
+          <option value="UNKNOWN">Unknown</option>
+          <option value="SUPERSEDED">Superseded</option>
+          <option value="REJECTED">Rejected</option>
+        </select>
+        <label for="memory-content">Memory content</label>
+        <textarea id="memory-content" rows="4" maxlength="8000"></textarea>
+        <div class="row">
+          <button id="memory-save">Save memory</button>
+          <button id="memory-cancel" class="secondary">Cancel edit</button>
+        </div>
+        <p id="memory-msg" class="muted"></p>
+        <div id="memories"></div>
+        <h3>Synchronization conflicts</h3>
+        <p class="muted">When the server has a newer version, it wins automatically. Review the returned server version before creating a new edit.</p>
+        <div id="memory-conflicts"></div>
+      </section>
+
+      <section class="panel" id="artifact-panel">
+        <div class="row">
+          <h2>Artifact workspace</h2>
+          <button id="artifact-refresh" class="secondary">Refresh artifacts</button>
+        </div>
+        <p class="muted">Save and export bounded text, Markdown and JSON artifacts while online. Offline mode caches artifact metadata only. Binary uploads and object storage are not enabled.</p>
+        <input id="artifact-edit-id" type="hidden">
+        <input id="artifact-base-version" type="hidden">
+        <label for="artifact-name">Artifact name</label>
+        <input id="artifact-name" maxlength="120" placeholder="e.g. research-summary.md">
+        <label for="artifact-type">Format</label>
+        <select id="artifact-type">
+          <option value="text/markdown">Markdown</option>
+          <option value="text/plain">Plain text</option>
+          <option value="application/json">JSON</option>
+        </select>
+        <label for="artifact-content">Content</label>
+        <textarea id="artifact-content" rows="7" maxlength="50000"></textarea>
+        <button id="artifact-save">Save artifact</button>
+        <p id="artifact-msg" class="muted"></p>
+        <div id="artifacts"></div>
+      </section>
+
+      <section class="panel" id="evaluation-panel">
+        <div class="row">
+          <h2>Quality & system health</h2>
+          <button id="diagnostics-refresh" class="secondary">Refresh diagnostics</button>
+        </div>
+        <p class="muted">Quality checks are deterministic completeness and integrity checks. They do not prove factual correctness.</p>
+        <p id="diagnostics-msg" class="muted"></p>
+        <div id="diagnostics"></div>
+        <h3>Specialist agent runs</h3>
+        <div id="agent-runs"></div>
+        <div id="evaluations"></div>
       </section>
 
       <button id="logout" class="secondary">Log out</button>
