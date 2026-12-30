@@ -238,12 +238,12 @@ test("queue consumer invokes an injected provider and persists output + metadata
 
   await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
 
-  assert.deepEqual(capturedRequest, {
-    taskType: "general",
-    prompt: task.prompt,
-    maxOutputTokens: 1024,
-    timeoutMs: 60000,
-  });
+  assert.equal(capturedRequest.taskType, "general");
+  assert.equal(capturedRequest.prompt, task.prompt);
+  assert.equal(capturedRequest.maxOutputTokens, 1024);
+  assert.equal(capturedRequest.timeoutMs, 60000);
+  assert.match(capturedRequest.context, /TRUSTED SPECIALIST ROLE POLICY/);
+  assert.match(capturedRequest.context, /General assistant/);
   assert.equal(task.status, "COMPLETED");
   assert.equal(task.model_provider, "fake-provider");
   assert.equal(task.model_name, "fake-model-v1");
