@@ -40,6 +40,8 @@ jobs:
           npm install --global wrangler@4.169.1
           wrangler --version
 
+      - name: Check dashboard JavaScript syntax
+        run: node --check apps/worker/public/app.js
       - name: Run provider contract unit tests
         working-directory: apps/worker
         run: npm test
