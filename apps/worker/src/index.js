@@ -26,7 +26,6 @@ import { handlePlansRoute } from "./plans.js";
 import { listToolCapabilities } from "./tool-registry.js";
 
 const MAX_PASSWORD_LENGTH = 256;
-const MIN_NEW_PASSWORD_LENGTH = 16;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 function methodNotAllowed(allow) {
