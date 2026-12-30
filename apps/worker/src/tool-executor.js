@@ -81,7 +81,7 @@ async function getPlanSnapshot(db, planId) {
   ).bind(planId).first();
   if (!plan) return null;
   const result = await db.prepare(
-    "SELECT id, step_order, tool_id, input_json, depends_on_json, status, result_json, error_code, created_at, started_at, completed_at " +
+    "SELECT id, step_key, step_order, tool_id, input_json, depends_on_json, status, result_json, error_code, created_at, started_at, completed_at " +
     "FROM plan_steps WHERE plan_id = ? ORDER BY step_order ASC",
   ).bind(planId).all();
   const parse = (raw, fallback) => {
@@ -91,7 +91,9 @@ async function getPlanSnapshot(db, planId) {
     ...plan,
     budget: parse(plan.budget_json, {}),
     steps: (result.results || []).map((step) => ({
-      id: step.id,
+      id: step.step_key,
+      row_id: step.id,
+      step_key: step.step_key,
       step_order: step.step_order,
       tool_id: step.tool_id,
       input: parse(step.input_json, {}),
@@ -143,7 +145,7 @@ export async function executePlan(env, planId) {
 
   let snapshot = await getPlanSnapshot(db, planId);
   if (!snapshot) return { http_status: 404, error: "not_found" };
-  const completed = new Set(snapshot.steps.filter((step) => step.status === "COMPLETED").map((step) => step.id));
+  const completed = new Set(snapshot.steps.filter((step) => step.status === "COMPLETED").map((step) => step.step_key));
 
   for (const step of snapshot.steps) {
     if (step.status === "COMPLETED") continue;
@@ -151,11 +153,11 @@ export async function executePlan(env, planId) {
       const failure = "dependency_not_completed";
       await db.prepare(
         "UPDATE plan_steps SET status = 'FAILED', error_code = ?1, completed_at = ?2 WHERE id = ?3",
-      ).bind(failure, Math.floor(Date.now() / 1000), step.id).run();
+      ).bind(failure, Math.floor(Date.now() / 1000), step.row_id).run();
       await db.prepare(
         "UPDATE plans SET status = 'PAUSED', lease_token = NULL, lease_until = NULL, failure_code = ?1, updated_at = ?2 WHERE id = ?3 AND lease_token = ?4",
       ).bind(failure, Math.floor(Date.now() / 1000), planId, leaseToken).run();
-      await recordPlanEvent(db, planId, "STEP_FAILED", { step_id: step.id, error_code: failure }, Math.floor(Date.now() / 1000));
+      await recordPlanEvent(db, planId, "STEP_FAILED", { step_id: step.step_key, error_code: failure }, Math.floor(Date.now() / 1000));
       return { http_status: 200, plan: await getPlanSnapshot(db, planId) };
     }
 
@@ -166,7 +168,7 @@ export async function executePlan(env, planId) {
     const claim = await db.prepare(
       "UPDATE plan_steps SET status = 'RUNNING', started_at = ?1, error_code = NULL " +
       "WHERE id = ?2 AND status = 'PENDING'",
-    ).bind(stepNow, step.id).run();
+    ).bind(stepNow, step.row_id).run();
     if (claim.meta?.changes !== 1) {
       await db.prepare(
         "UPDATE plans SET status = 'PAUSED', lease_token = NULL, lease_until = NULL, failure_code = 'plan_step_claim_conflict', updated_at = ?1 WHERE id = ?2 AND lease_token = ?3",
@@ -178,18 +180,18 @@ export async function executePlan(env, planId) {
       const result = await executeReadOnlyTool(env, step.tool_id, step.input);
       await db.prepare(
         "UPDATE plan_steps SET status = 'COMPLETED', result_json = ?1, error_code = NULL, completed_at = ?2 WHERE id = ?3 AND status = 'RUNNING'",
-      ).bind(JSON.stringify(result), Math.floor(Date.now() / 1000), step.id).run();
+      ).bind(JSON.stringify(result), Math.floor(Date.now() / 1000), step.row_id).run();
       completed.add(step.id);
     } catch (error) {
       const code = safeErrorCode(error);
       const failedAt = Math.floor(Date.now() / 1000);
       await db.prepare(
         "UPDATE plan_steps SET status = 'FAILED', error_code = ?1, completed_at = ?2 WHERE id = ?3 AND status = 'RUNNING'",
-      ).bind(code, failedAt, step.id).run();
+      ).bind(code, failedAt, step.row_id).run();
       await db.prepare(
         "UPDATE plans SET status = 'PAUSED', lease_token = NULL, lease_until = NULL, failure_code = ?1, updated_at = ?2 WHERE id = ?3 AND lease_token = ?4",
       ).bind(code, failedAt, planId, leaseToken).run();
-      await recordPlanEvent(db, planId, "STEP_FAILED", { step_id: step.id, tool_id: step.tool_id, error_code: code }, failedAt);
+      await recordPlanEvent(db, planId, "STEP_FAILED", { step_id: step.step_key, tool_id: step.tool_id, error_code: code }, failedAt);
       return { http_status: 200, plan: await getPlanSnapshot(db, planId) };
     }
   }
