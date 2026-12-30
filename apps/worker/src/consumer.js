@@ -131,8 +131,8 @@ async function runTask(db, taskId, provider, attempt) {
         now
       ),
     db.prepare(
-      "UPDATE agent_runs SET status = 'COMPLETED', completed_at = ?, updated_at = ? WHERE task_id = ?",
-    ).bind(now, now, taskId),
+      "UPDATE agent_runs SET status = 'COMPLETED', completed_at = ?, updated_at = ? WHERE task_id = ? AND EXISTS (SELECT 1 FROM tasks WHERE tasks.id = agent_runs.task_id AND tasks.status = ? AND tasks.attempt_count = ?)",
+    ).bind(now, now, taskId, st("COMPLETED"), attempt),
     db.prepare(
       "INSERT INTO agent_run_events (id, agent_run_id, event_type, details_json, created_at) SELECT ?, id, 'COMPLETED', ?, ? FROM agent_runs WHERE task_id = ? AND changes() = 1",
     ).bind(crypto.randomUUID(), JSON.stringify({ provider: result.providerId, model: result.modelId }), now, taskId),
@@ -153,8 +153,8 @@ async function failTask(db, taskId, reason, message = "Task could not be complet
       )
       .bind(crypto.randomUUID(), taskId, "failed", JSON.stringify({ reason }), now),
     db.prepare(
-      "UPDATE agent_runs SET status = 'FAILED', completed_at = ?, updated_at = ? WHERE task_id = ?",
-    ).bind(now, now, taskId),
+      "UPDATE agent_runs SET status = 'FAILED', completed_at = ?, updated_at = ? WHERE task_id = ? AND EXISTS (SELECT 1 FROM tasks WHERE tasks.id = agent_runs.task_id AND tasks.status = ? AND tasks.attempt_count = ?)",
+    ).bind(now, now, taskId, st("FAILED"), attempt),
     db.prepare(
       "INSERT INTO agent_run_events (id, agent_run_id, event_type, details_json, created_at) SELECT ?, id, 'FAILED', ?, ? FROM agent_runs WHERE task_id = ? AND changes() = 1",
     ).bind(crypto.randomUUID(), JSON.stringify({ reason }), now, taskId),
@@ -179,8 +179,8 @@ async function scheduleRetry(db, taskId, reason, message, attempt) {
         JSON.stringify({ reason, attempt }), now
       ),
     db.prepare(
-      "UPDATE agent_runs SET status = 'RETRY_PENDING', updated_at = ? WHERE task_id = ?",
-    ).bind(now, taskId),
+      "UPDATE agent_runs SET status = 'RETRY_PENDING', updated_at = ? WHERE task_id = ? AND EXISTS (SELECT 1 FROM tasks WHERE tasks.id = agent_runs.task_id AND tasks.status = ? AND tasks.attempt_count = ?)",
+    ).bind(now, taskId, st("RETRY_PENDING"), attempt),
     db.prepare(
       "INSERT INTO agent_run_events (id, agent_run_id, event_type, details_json, created_at) SELECT ?, id, 'RETRY_PENDING', ?, ? FROM agent_runs WHERE task_id = ? AND changes() = 1",
     ).bind(crypto.randomUUID(), JSON.stringify({ reason, attempt }), now, taskId),
