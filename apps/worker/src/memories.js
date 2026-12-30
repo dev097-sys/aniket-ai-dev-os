@@ -280,7 +280,7 @@ async function updateMemory(request, id, db) {
   await db.batch([
     db.prepare(
       `UPDATE memories SET project_id = ?, kind = ?, memory_key = ?, content = ?,
-         source_ref = ?, provenance = ?, confidence = ?, status = ?, updated_at = ?
+         source_ref = ?, provenance = ?, confidence = ?, status = ?, version = version + 1, updated_at = ?
        WHERE id = ?`,
     ).bind(
       memory.project_id, memory.kind, memory.memory_key, memory.content,
