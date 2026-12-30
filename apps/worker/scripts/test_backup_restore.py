@@ -30,7 +30,7 @@ class BackupRestoreTests(unittest.TestCase):
 
     def test_detects_foreign_key_violations(self):
         dump = """
-        PRAGMA foreign_keys = ON;
+        PRAGMA foreign_keys = OFF;
         CREATE TABLE parents (id TEXT PRIMARY KEY);
         CREATE TABLE children (id TEXT PRIMARY KEY, parent_id TEXT REFERENCES parents(id));
         INSERT INTO children (id, parent_id) VALUES ('child', 'missing-parent');
