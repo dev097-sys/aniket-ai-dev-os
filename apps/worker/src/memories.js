@@ -205,15 +205,20 @@ async function createMemory(request, db) {
 
   const id = crypto.randomUUID();
   const now = Math.floor(Date.now() / 1000);
-  await db.prepare(
-    `INSERT INTO memories
-      (id, project_id, kind, memory_key, content, source_ref, provenance,
-       confidence, status, version, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
-  ).bind(
-    id, memory.project_id, memory.kind, memory.memory_key, memory.content,
-    memory.source_ref, memory.provenance, memory.confidence, memory.status, now, now
-  ).run();
+  await db.batch([
+    db.prepare(
+      `INSERT INTO memories
+        (id, project_id, kind, memory_key, content, source_ref, provenance,
+         confidence, status, version, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+    ).bind(
+      id, memory.project_id, memory.kind, memory.memory_key, memory.content,
+      memory.source_ref, memory.provenance, memory.confidence, memory.status, now, now
+    ),
+    db.prepare(
+      "INSERT INTO memory_events (id, memory_id, event_type, details_json, created_at) VALUES (?, ?, 'CREATED', ?, ?)",
+    ).bind(crypto.randomUUID(), id, JSON.stringify({ provenance: memory.provenance, status: memory.status, version: 1 }), now),
+  ]);
 
   const saved = await db.prepare(
     `SELECT id, project_id, kind, memory_key, content, source_ref, provenance,
@@ -285,24 +290,26 @@ async function updateMemory(request, id, db) {
   }
 
   const now = Math.floor(Date.now() / 1000);
-  const updated = await db.prepare(
-    `UPDATE memories SET project_id = ?, kind = ?, memory_key = ?, content = ?,
-       source_ref = ?, provenance = ?, confidence = ?, status = ?, version = version + 1, updated_at = ?
-     WHERE id = ? AND version = ?`,
-  ).bind(
-    memory.project_id, memory.kind, memory.memory_key, memory.content,
-    memory.source_ref, memory.provenance, memory.confidence, memory.status, now, id, expectedVersion,
-  ).run();
-  if (updated.meta?.changes !== 1) {
+  const updated = await db.batch([
+    db.prepare(
+      `UPDATE memories SET project_id = ?, kind = ?, memory_key = ?, content = ?,
+         source_ref = ?, provenance = ?, confidence = ?, status = ?, version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ?`,
+    ).bind(
+      memory.project_id, memory.kind, memory.memory_key, memory.content,
+      memory.source_ref, memory.provenance, memory.confidence, memory.status, now, id, expectedVersion,
+    ),
+    db.prepare(
+      `INSERT INTO memory_events (id, memory_id, event_type, details_json, created_at)
+       SELECT ?, ?, 'UPDATED', ?, ? WHERE changes() = 1`,
+    ).bind(crypto.randomUUID(), id, JSON.stringify({ fields_changed: fields.sort(), version: expectedVersion + 1 }), now),
+  ]);
+  if (updated[0]?.meta?.changes !== 1) {
     const serverMemory = await db.prepare(
       "SELECT id, project_id, kind, memory_key, content, source_ref, provenance, confidence, status, version, created_at, updated_at FROM memories WHERE id = ?",
     ).bind(id).first();
     return json({ error: "version_conflict", server_memory: serverMemory || null }, 409);
   }
-  await db.prepare(
-    `INSERT INTO memory_events (id, memory_id, event_type, details_json, created_at)
-     VALUES (?, ?, 'UPDATED', ?, ?)`,
-  ).bind(crypto.randomUUID(), id, JSON.stringify({ fields_changed: fields.sort(), version: expectedVersion + 1 }), now).run();
   return getMemory(id, db);
 }
 
