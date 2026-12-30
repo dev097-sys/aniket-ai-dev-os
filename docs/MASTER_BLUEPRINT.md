@@ -49,16 +49,16 @@ These are target capabilities. A capability is not complete until its code, test
 - Scheduled recovery sweep and durable dispatch outbox.
 - Server-side Gemini adapter behind a provider-neutral contract.
 - Persistent memory API with owner edit, revision checks, export and deletion audit.
-- Memory-only IndexedDB offline queue with idempotent server receipts and compare-and-swap conflicts (feature branch).
-- Bounded D1 artifact API for text, Markdown and JSON (feature branch).
-- Single-specialist-per-task registry and run ledger using the shared provider/policy boundary (feature branch).
-- Deterministic task evaluations, aggregate-only diagnostics and local backup verifier (feature branch).
+- Memory-only IndexedDB offline queue with idempotent server receipts and compare-and-swap conflicts (merged in PR #14; exact-head CI passed).
+- Bounded D1 artifact API for text, Markdown and JSON (merged in PR #14; exact-head CI passed).
+- Single-specialist-per-task registry and run ledger using the shared provider/policy boundary (merged in PR #14; exact-head CI passed).
+- Deterministic task evaluations, aggregate-only diagnostics and local backup verifier (merged in PR #14; exact-head CI passed).
 - Action proposal and owner approval APIs.
 - Versioned approval checkpoints and safe workflow resumption.
 
 ### Data
 - Cloudflare D1 is the durable source of truth for tasks, events, sessions, memories, approvals and outbox state.
-- Browser IndexedDB cache and conflict-aware offline synchronization are implemented for memory records only on the M16–M20 feature branch; tasks, plans, artifacts and other data are not replicated offline.
+- Browser IndexedDB cache and conflict-aware offline synchronization are implemented for memory records only in the integration branch; tasks, plans, artifacts and other data are not replicated offline.
 - SQLite-compatible local Python prototype remains a separate local foundation.
 
 ### Security boundaries
@@ -79,9 +79,9 @@ These are target capabilities. A capability is not complete until its code, test
 | M9–M10 | Approval checkpoints, safe resume and confirmed-memory retrieval | Merged 30 Dec 2026; CI passed |
 | M11 | Provider response streaming bounds, security review and combined CI | Merged 30 Dec 2026; PR and integration CI passed |
 | M12–M15 | Session generation/revocation, typed registry, planner and bounded read executor | Merged in PR #12; exact-head and post-merge CI passed |
-| M16 | Memory management UI, revision-safe edits and paginated export | Implemented on M16–M20 feature branch; CI pending |
-| M17 | IndexedDB offline memory cache, idempotent sync and conflict handling | Implemented on feature branch; memory-only; CI pending |
-| M18 | D1 text/Markdown/JSON artifacts with revision and storage limits | Implemented on feature branch; CI pending; no binary/PDF parsing |
+| M16 | Memory management UI, revision-safe edits and paginated export | Implemented on M16–M20 merged in PR #14; exact-head CI passed |
+| M17 | IndexedDB offline memory cache, idempotent sync and conflict handling | Implemented on merged in PR #14; memory-only; exact-head CI passed |
+| M18 | D1 text/Markdown/JSON artifacts with revision and storage limits | Implemented on merged in PR #14; exact-head CI passed; no binary/PDF parsing |
 | M19 | Server-owned general/research/study/coding role profiles and run ledger | Implemented on feature branch; one specialist per task; CI pending |
 | M20 | Deterministic task checks, aggregate diagnostics, local backup verifier and release hygiene | Implemented on feature branch; synthetic tests; CI pending |
 
@@ -133,8 +133,8 @@ The system should ask before sending data to a new external service, publishing,
 
 ## 8. Immediate implementation order
 
-M11–M15 are merged into the integration branch and passed CI. M16–M20 are being validated on a separate feature branch. The next work after that block should focus on:
-1. Complete exact-head CI and merge M16–M20 only if every check passes.
+M11–M20 are now merged into the integration branch. PR #14 passed exact-head CI; the post-merge integration workflow is being checked. The next work should focus on:
+1. Complete post-merge integration validation and manual Android tablet usability testing.
 2. Manually test the Android tablet flow, especially airplane-mode recovery, local conflict resolution and export/download.
 3. Improve project/workspace separation and let the deterministic planner prepare human-readable plans from owner goals without giving models direct execution authority.
 4. Design true multi-agent orchestration only after tool invocation and evaluation gates have proven robust.
@@ -160,7 +160,7 @@ M11–M15 are merged into the integration branch and passed CI. M16–M20 are be
 
 - No natural-language-to-deterministic-plan generator or visual plan editor; plans currently require explicit registered steps.
 - The tool executor still supports only three internal read tools. No arbitrary shell, filesystem write, unrestricted network, GitHub write or external side-effect executor exists.
-- M16–M20 are still feature-branch code until exact-head CI and integration review pass.
+- M16–M20 are merged into the integration branch but are not deployed; exact-head CI passed and post-merge workflow confirmation is pending.
 - M17 offline synchronization covers memories only. Browser IndexedDB is device/profile-local; it is not whole-app replication or a substitute for backup. Offline-first startup/service-worker support is not claimed.
 - M18 supports bounded text/Markdown/JSON in D1 only. It does not parse PDFs/Office files, perform OCR, upload binaries or use object storage.
 - M19 is one specialist role per task, not a multi-agent orchestrator or agent delegation system.

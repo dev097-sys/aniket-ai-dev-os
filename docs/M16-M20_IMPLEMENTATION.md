@@ -2,7 +2,7 @@
 
 **Branch:** `m16-m20/memory-sync-artifacts-agents-eval`  
 **Base:** integration branch after M12–M15  
-**State:** implemented on a feature branch; exact-head CI and review still required. Not merged or deployed. Migrations 0009–0012 have not been applied to remote D1.
+**State:** merged into `feat/personal-ai-os-foundation` in PR #14 as commit `eeaf77be1cfbcaf5a8e849b57da409f9fc8741b4`. Exact-head CI passed both required jobs. The post-merge integration workflow passed on 30 Dec 2026. Not deployed. Migrations 0009–0012 have not been applied to remote D1.
 
 This block completes useful foundations for memory management, memory-only offline synchronization, text artifacts, specialist task roles, deterministic evaluation, aggregate diagnostics and local backup verification. It does not yet deliver a general multi-agent autonomous executor or full document ingestion pipeline.
 
@@ -98,11 +98,11 @@ The backup verifier unit tests use synthetic SQL fixtures. The local export comm
 
 ## Verification plan and release boundary
 
-The feature branch adds:
+The merged implementation adds:
 - Node unit tests for sync envelopes, artifact validation, agent roles and deterministic evaluation;
 - queue-consumer tests for agent lifecycle and provider role context;
 - local D1 smoke suites for memory revisions/export, sync replay/conflict/delete, artifact create/update/delete, agent ledger, evaluations and diagnostics;
 - Python unit tests for SQL restore verification;
 - release hygiene and source syntax checks.
 
-The CI run must pass on the exact PR head before merge. No remote migration, Worker deployment, production secret change, paid service, billing activation, production backup or promotion to `main` is included. Manual Android browser usability and offline/online switching tests remain a separate release-readiness activity.
+The exact PR #14 head passed the combined CI workflow before merge. The integration-branch post-merge workflow remains the final automated confirmation. No remote migration, Worker deployment, production secret change, paid service, billing activation, production backup or promotion to `main` is included. Manual Android browser usability and offline/online switching tests remain a separate release-readiness activity.

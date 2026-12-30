@@ -10,7 +10,7 @@ The project has two foundations:
 - A local Python + SQLite app with a browser dashboard, owner authentication, task lifecycle, a deterministic stub worker and approval policy.
 - A Cloudflare Worker + D1 + Queues backend with owner sessions, task APIs, memory APIs, approval checkpoints, queue recovery, a server-side Gemini adapter, bounded plans and specialist-role task runs.
 
-M11–M15 are merged into the integration branch and passed exact-head and post-merge CI. M16–M20 are on a feature branch and are pending exact-head CI/review. Neither branch has been deployed by this work. Remote D1 migrations and production secrets have not been changed.
+M11–M15 are merged into the integration branch and passed exact-head and post-merge CI. M16–M20 were merged in PR #14 after both required checks passed on the exact PR head. The post-merge integration workflow passed on 30 Dec 2026. No Worker deployment, remote D1 migration or production secret change was performed.
 
 **Important:** the local Python worker is still a deterministic stub, not a real AI agent. The hosted Gemini adapter exists in source, but production deployment, provider secrets and remote migrations are not verified. The dashboard and cloud APIs are a growing foundation, not yet a finished all-purpose autonomous operating system.
 
@@ -72,7 +72,7 @@ Examples of tasks:
 - Never put provider credentials or real personal data into source, logs, sample fixtures or public artifacts.
 - No shell, arbitrary network, finance, security-change or external side-effect tool is enabled.
 - Owner approval is not proof that an external action was executed. The system must only claim actions that have corresponding execution evidence.
-- No production deployment, remote D1 migration, billing activation or external action is included in the current M16–M20 work.
+- M16–M20 are merged into the integration branch but are not deployed. Remote D1 migrations, production secret changes, billing activation and external actions were not performed.
 
 ## Still to build
 
