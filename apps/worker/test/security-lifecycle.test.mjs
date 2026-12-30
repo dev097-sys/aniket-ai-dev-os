@@ -38,7 +38,10 @@ test("global session revocation bumps credential generation and clears sessions"
   const env = {
     aniket_ai_os_db: {
       prepare(sql) {
-        return { bind: (...values) => ({ sql, values }) };
+        return {
+          sql,
+          bind: (...values) => ({ sql, values }),
+        };
       },
       async batch(statements) {
         batches.push(statements);
