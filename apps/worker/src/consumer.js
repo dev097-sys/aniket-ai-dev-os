@@ -5,6 +5,7 @@ import { createGeminiProvider } from "./gemini-provider.mjs";
 import { isApprovedForExecution } from "./permissions.js";
 import { buildApprovalResumeContext, parseWorkflowCheckpoint } from "./workflow.js";
 import { retrieveRelevantMemoryContext } from "./memory-context.js";
+import { getAgentProfile, buildAgentContext } from "./agent-registry.js";
 
 const MAX_ATTEMPTS = 5; // after this, the task FAILEDs for good
 const LEASE_SECONDS = 300; // 5-minute claim lease
@@ -48,12 +49,29 @@ async function addEvent(db, taskId, eventType, details = {}) {
     .run();
 }
 
+async function setAgentRunStatus(db, taskId, status, details = {}) {
+  const now = nowSec();
+  const terminal = status === "COMPLETED" || status === "FAILED";
+  await db.batch([
+    db.prepare(
+      "UPDATE agent_runs SET status = ?, started_at = CASE WHEN ? = 'RUNNING' THEN COALESCE(started_at, ?) ELSE started_at END, completed_at = CASE WHEN ? IN ('COMPLETED', 'FAILED') THEN ? ELSE completed_at END, updated_at = ? WHERE task_id = ?",
+    ).bind(status, status, now, status, now, now, taskId),
+    db.prepare(
+      "INSERT INTO agent_run_events (id, agent_run_id, event_type, details_json, created_at) SELECT ?, id, ?, ?, ? FROM agent_runs WHERE task_id = ? AND changes() = 1",
+    ).bind(crypto.randomUUID(), status, JSON.stringify(details), now, taskId),
+  ]);
+}
+
+
 async function runTask(db, taskId, provider, attempt) {
   const task = await db
     .prepare("SELECT agent_type, prompt, checkpoint_json FROM tasks WHERE id = ?")
     .bind(taskId)
     .first();
   if (!task) throw new ProviderError("INVALID_REQUEST", "Task record is unavailable");
+
+  const profile = getAgentProfile(task.agent_type);
+  if (!profile) throw new ProviderError("INVALID_REQUEST", "Specialist role is unavailable");
 
   let checkpointContext;
   if (task.checkpoint_json) {
@@ -77,13 +95,14 @@ async function runTask(db, taskId, provider, attempt) {
     // Log only the error class; never log stored memory content or the task prompt.
     console.error("memory context unavailable:", error && error.name);
   }
-  const contextParts = [memoryContext, checkpointContext].filter(Boolean);
+  const contextParts = [buildAgentContext(task.agent_type), checkpointContext, memoryContext].filter(Boolean);
+  const boundedContext = contextParts.join("\n\n").slice(0, profile.budget.max_context_chars);
   const result = await invokeProvider(provider, {
     taskType: task.agent_type,
     prompt: task.prompt,
-    ...(contextParts.length ? { context: contextParts.join("\n\n") } : {}),
-    maxOutputTokens: MAX_OUTPUT_TOKENS,
-    timeoutMs: MODEL_TIMEOUT_MS,
+    context: boundedContext,
+    maxOutputTokens: Math.min(MAX_OUTPUT_TOKENS, profile.budget.max_output_tokens),
+    timeoutMs: Math.min(MODEL_TIMEOUT_MS, profile.budget.timeout_ms),
   });
 
   const now = nowSec();
@@ -111,6 +130,12 @@ async function runTask(db, taskId, provider, attempt) {
         }),
         now
       ),
+    db.prepare(
+      "UPDATE agent_runs SET status = 'COMPLETED', completed_at = ?, updated_at = ? WHERE task_id = ?",
+    ).bind(now, now, taskId),
+    db.prepare(
+      "INSERT INTO agent_run_events (id, agent_run_id, event_type, details_json, created_at) SELECT ?, id, 'COMPLETED', ?, ? FROM agent_runs WHERE task_id = ? AND changes() = 1",
+    ).bind(crypto.randomUUID(), JSON.stringify({ provider: result.providerId, model: result.modelId }), now, taskId),
   ]);
 }
 
@@ -127,6 +152,12 @@ async function failTask(db, taskId, reason, message = "Task could not be complet
         "INSERT INTO task_events (id, task_id, event_type, details_json, created_at) SELECT ?, ?, ?, ?, ? WHERE changes() = 1"
       )
       .bind(crypto.randomUUID(), taskId, "failed", JSON.stringify({ reason }), now),
+    db.prepare(
+      "UPDATE agent_runs SET status = 'FAILED', completed_at = ?, updated_at = ? WHERE task_id = ?",
+    ).bind(now, now, taskId),
+    db.prepare(
+      "INSERT INTO agent_run_events (id, agent_run_id, event_type, details_json, created_at) SELECT ?, id, 'FAILED', ?, ? FROM agent_runs WHERE task_id = ? AND changes() = 1",
+    ).bind(crypto.randomUUID(), JSON.stringify({ reason }), now, taskId),
   ]);
   return results[0]?.meta?.changes === 1;
 }
@@ -147,6 +178,12 @@ async function scheduleRetry(db, taskId, reason, message, attempt) {
         crypto.randomUUID(), taskId, "retry_scheduled",
         JSON.stringify({ reason, attempt }), now
       ),
+    db.prepare(
+      "UPDATE agent_runs SET status = 'RETRY_PENDING', updated_at = ? WHERE task_id = ?",
+    ).bind(now, taskId),
+    db.prepare(
+      "INSERT INTO agent_run_events (id, agent_run_id, event_type, details_json, created_at) SELECT ?, id, 'RETRY_PENDING', ?, ? FROM agent_runs WHERE task_id = ? AND changes() = 1",
+    ).bind(crypto.randomUUID(), JSON.stringify({ reason, attempt }), now, taskId),
   ]);
   return results[0]?.meta?.changes === 1;
 }
@@ -173,6 +210,7 @@ async function handleOne(msg, db, provider) {
       return;
     }
     await addEvent(db, taskId, "claimed", { attempt: claimedAttempt ?? 1 });
+    await setAgentRunStatus(db, taskId, "RUNNING", { attempt: claimedAttempt ?? 1 });
     await runTask(db, taskId, provider, claimedAttempt);
     msg.ack();
   } catch (err) {
