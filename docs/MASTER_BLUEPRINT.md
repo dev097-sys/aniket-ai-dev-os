@@ -82,8 +82,8 @@ These are target capabilities. A capability is not complete until its code, test
 | M16 | Memory management UI, revision-safe edits and paginated export | Implemented on M16–M20 merged in PR #14; exact-head CI passed |
 | M17 | IndexedDB offline memory cache, idempotent sync and conflict handling | Implemented on merged in PR #14; memory-only; exact-head CI passed |
 | M18 | D1 text/Markdown/JSON artifacts with revision and storage limits | Implemented on merged in PR #14; exact-head CI passed; no binary/PDF parsing |
-| M19 | Server-owned general/research/study/coding role profiles and run ledger | Implemented on feature branch; one specialist per task; CI pending |
-| M20 | Deterministic task checks, aggregate diagnostics, local backup verifier and release hygiene | Implemented on feature branch; synthetic tests; CI pending |
+| M19 | Server-owned general/research/study/coding role profiles and run ledger | Merged in PR #14; one specialist per task; exact-head and post-merge CI passed |
+| M20 | Deterministic task checks, aggregate diagnostics, local backup verifier and release hygiene | Merged in PR #14; synthetic restore tests; exact-head and post-merge CI passed |
 
 ## 6. Next ten development goals
 
@@ -94,11 +94,11 @@ These are target capabilities. A capability is not complete until its code, test
 | 3 | M13 | Typed tool registry | Server-owned schemas, capabilities and budgets | Merged; CI passed; three read tools |
 | 4 | M14 | Deterministic planner | Persistent, inspectable bounded plans | Merged; CI passed; explicit steps only |
 | 5 | M15 | Safe internal executor | Lease-guarded read-only execution | Merged; CI passed |
-| 6 | M16 | Memory management | Revision-safe owner edit, export, conflict-aware UI and delete audit | Feature branch; CI pending |
-| 7 | M17 | Offline memory sync | Bounded IndexedDB queue, idempotency receipts and version CAS | Feature branch; memory records only; CI pending |
-| 8 | M18 | Artifact workspace | Bounded D1 text/Markdown/JSON store | Feature branch; no binary/PDF processing; CI pending |
-| 9 | M19 | Specialist roles | One role per task, shared provider/policy and durable run records | Feature branch; not multi-agent orchestration; CI pending |
-| 10 | M20 | Evaluation and release readiness | Deterministic checks, aggregate diagnostics, local restore verifier and hygiene gate | Feature branch; CI pending |
+| 6 | M16 | Memory management | Revision-safe owner edit, export, conflict-aware UI and delete audit | Merged in PR #14; exact-head and post-merge CI passed |
+| 7 | M17 | Offline memory sync | Bounded IndexedDB queue, idempotency receipts and version CAS | Merged in PR #14; memory-only; exact-head and post-merge CI passed |
+| 8 | M18 | Artifact workspace | Bounded D1 text/Markdown/JSON store | Merged in PR #14; no binary/PDF processing; exact-head and post-merge CI passed |
+| 9 | M19 | Specialist roles | One role per task, shared provider/policy and durable run records | Merged in PR #14; not multi-agent orchestration; exact-head and post-merge CI passed |
+| 10 | M20 | Evaluation and release readiness | Deterministic checks, aggregate diagnostics, local restore verifier and hygiene gate | Merged in PR #14; synthetic restore tests; exact-head and post-merge CI passed |
 
 No goal is complete merely because code exists. Each requires exact-head CI, integration review and a truthful statement of deployment status.
 
@@ -133,7 +133,7 @@ The system should ask before sending data to a new external service, publishing,
 
 ## 8. Immediate implementation order
 
-M11–M20 are now merged into the integration branch. PR #14 passed exact-head CI; the post-merge integration workflow is being checked. The next work should focus on:
+M11–M20 are merged into the integration branch. PR #14 exact-head CI and post-merge integration CI passed; PR #15 documentation CI also passed. The next work should focus on:
 1. Complete post-merge integration validation and manual Android tablet usability testing.
 2. Manually test the Android tablet flow, especially airplane-mode recovery, local conflict resolution and export/download.
 3. Improve project/workspace separation and let the deterministic planner prepare human-readable plans from owner goals without giving models direct execution authority.
@@ -146,21 +146,9 @@ M11–M20 are now merged into the integration branch. PR #14 passed exact-head C
 
 ## 9. Known gaps
 
-- No complete orchestrator or specialist-agent registry.
-- No runtime tool executor.
-- No automatic memory editing/versioning interface.
-- No IndexedDB offline cache or conflict-aware sync.
-- No semantic/vector retrieval.
-- No robust artifact store and project workspace UI.
-- No complete evaluation/observability subsystem.
-- No verified production deployment or remote migration state.
-- The current repository is public; no private operational data or secrets may be committed.
-
-## 9. Known gaps
-
 - No natural-language-to-deterministic-plan generator or visual plan editor; plans currently require explicit registered steps.
 - The tool executor still supports only three internal read tools. No arbitrary shell, filesystem write, unrestricted network, GitHub write or external side-effect executor exists.
-- M16–M20 are merged into the integration branch but are not deployed; exact-head CI passed and post-merge workflow confirmation is pending.
+- M16–M20 are merged into the integration branch and exact-head plus post-merge CI passed. They are not deployed.
 - M17 offline synchronization covers memories only. Browser IndexedDB is device/profile-local; it is not whole-app replication or a substitute for backup. Offline-first startup/service-worker support is not claimed.
 - M18 supports bounded text/Markdown/JSON in D1 only. It does not parse PDFs/Office files, perform OCR, upload binaries or use object storage.
 - M19 is one specialist role per task, not a multi-agent orchestrator or agent delegation system.
