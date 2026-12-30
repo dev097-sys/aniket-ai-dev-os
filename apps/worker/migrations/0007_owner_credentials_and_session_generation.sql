@@ -1,4 +1,4 @@
--- M12: owner credential lifecycle and session-generation invalidation.
+-- M12: version every session so one atomic generation bump revokes all sessions.
 CREATE TABLE auth_state (
   id TEXT PRIMARY KEY CHECK (id = 'owner'),
   credential_version INTEGER NOT NULL DEFAULT 1,
@@ -12,11 +12,3 @@ ALTER TABLE sessions
 
 CREATE INDEX idx_sessions_credential_version
   ON sessions(credential_version, expires_at);
-
-CREATE TABLE owner_credentials (
-  id TEXT PRIMARY KEY CHECK (id = 'owner'),
-  password_salt TEXT NOT NULL,
-  password_hash TEXT NOT NULL,
-  iterations INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
