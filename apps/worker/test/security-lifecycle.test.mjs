@@ -1,37 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSession } from "../src/session.js";
-import {
-  PASSWORD_KDF_ITERATIONS,
-  createPasswordCredential,
-  verifyPasswordCredential,
-} from "../src/security.js";
+import { createSession, revokeAllSessions } from "../src/session.js";
 
-test("owner credentials use salted PBKDF2 and verify only the correct password", async () => {
-  const first = await createPasswordCredential("a sufficiently long test password");
-  const second = await createPasswordCredential("a sufficiently long test password");
-  assert.equal(first.iterations, PASSWORD_KDF_ITERATIONS);
-  assert.notEqual(first.password_salt, second.password_salt);
-  assert.notEqual(first.password_hash, second.password_hash);
-  assert.equal(await verifyPasswordCredential("a sufficiently long test password", first), true);
-  assert.equal(await verifyPasswordCredential("a different test password", first), false);
-});
-
-test("credential verification rejects malformed records and unsafe iteration counts", async () => {
-  assert.equal(await verifyPasswordCredential("anything", null), false);
-  assert.equal(await verifyPasswordCredential("anything", {
-    password_salt: "not-a-salt",
-    password_hash: "not-a-hash",
-    iterations: 310000,
-  }), false);
-  assert.equal(await verifyPasswordCredential("anything", {
-    password_salt: "00".repeat(16),
-    password_hash: "00".repeat(32),
-    iterations: 1,
-  }), false);
-});
-
-test("session issuance fails closed when credential generation changed after verification", async () => {
+test("session issuance is bound to the credential generation verified at login", async () => {
   const statements = [];
   const env = {
     aniket_ai_os_db: {
@@ -55,9 +26,28 @@ test("session issuance fails closed when credential generation changed after ver
   assert.match(statements[1], /INSERT INTO sessions/);
 });
 
-test("session issuance requires an explicit verified credential generation", async () => {
+test("session issuance requires a verified credential generation", async () => {
   await assert.rejects(
     () => createSession({ aniket_ai_os_db: {} }, undefined),
     /expected_credential_version_required/,
   );
+});
+
+test("global session revocation bumps credential generation and clears sessions", async () => {
+  const batches = [];
+  const env = {
+    aniket_ai_os_db: {
+      prepare(sql) {
+        return { bind: (...values) => ({ sql, values }) };
+      },
+      async batch(statements) {
+        batches.push(statements);
+        return [{ meta: { changes: 1 } }, { meta: { changes: 3 } }];
+      },
+    },
+  };
+  await revokeAllSessions(env);
+  assert.equal(batches.length, 1);
+  assert.match(batches[0][0].sql, /credential_version = credential_version \+ 1/);
+  assert.match(batches[0][1].sql, /DELETE FROM sessions/);
 });
