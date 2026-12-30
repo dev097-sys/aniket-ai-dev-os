@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ANIKET PERSONAL AI OS</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="shell">
+    <p class="eyebrow">PERSONAL AI WORKSPACE</p>
+    <h1>ANIKET PERSONAL AI OS</h1>
+
+    <section class="panel" id="login">
+      <h2>Log in</h2>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password">
+      <button id="login-btn">Log in</button>
+      <p id="login-msg" class="muted"></p>
+    </section>
+
+    <div id="app" hidden>
+      <section class="panel">
+        <h2>New task</h2>
+        <label for="title">Title</label>
+        <input id="title" maxlength="200">
+        <label for="prompt">Instructions</label>
+        <textarea id="prompt" rows="5" maxlength="8000"></textarea>
+        <button id="submit">Submit task</button>
+        <p id="task-msg" class="muted"></p>
+        <p class="muted">AI runs only through the server-configured provider. There is no paid fallback. Sensitive and destructive actions are paused for your approval.</p>
+      </section>
+
+      <section class="panel">
+        <div class="row">
+          <h2>Tasks</h2>
+          <button id="refresh" class="secondary">Refresh</button>
+        </div>
+        <p id="list-msg" class="muted"></p>
+        <div id="tasks"></div>
+      </section>
+
+      <section class="panel" id="approval-panel">
+        <div class="row">
+          <h2>Pending approvals</h2>
+          <button id="approval-refresh" class="secondary">Refresh</button>
+        </div>
+        <p class="muted">Approval resumes the workflow. Actual external actions remain disabled until a reviewed tool executor is added.</p>
+        <p id="approval-msg" class="muted"></p>
+        <div id="approvals"></div>
+      </section>
+
+      <section class="panel" id="plans-panel">
+        <div class="row">
+          <h2>Read-only plans</h2>
+          <button id="plan-refresh" class="secondary">Refresh plans</button>
+        </div>
+        <p class="muted">Create a small, inspectable workflow using only registered internal read tools. No shell, external network or write actions are available here.</p>
+        <label for="plan-goal">Outcome</label>
+        <input id="plan-goal" maxlength="800" placeholder="e.g. Review my latest tasks and study memories">
+        <label for="plan-memory-query">Optional confirmed-memory search</label>
+        <input id="plan-memory-query" maxlength="120" placeholder="e.g. UPSC or study">
+        <div class="row">
+          <button id="plan-create">Create plan</button>
+          <span class="muted">Tasks are included by default.</span>
+        </div>
+        <p id="plan-msg" class="muted"></p>
+        <div id="plans"></div>
+      </section>
+
+      <section class="panel" id="security-panel">
+        <div class="row">
+          <h2>Session security</h2>
+          <button id="session-refresh" class="secondary">Refresh sessions</button>
+        </div>
+        <p class="muted">See active sessions and revoke every device. Password-secret rotation is performed through Cloudflare's secret controls, not in this dashboard.</p>
+        <div id="sessions"></div>
+        <button id="revoke-sessions" class="secondary">Revoke all sessions</button>
+        <p id="security-msg" class="muted"></p>
+      </section>
+
+      <button id="logout" class="secondary">Log out</button>
+    </div>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>
