@@ -4,7 +4,6 @@ import { validateMemoryInput } from "./memories.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SYNC_BODY_BYTES = 96 * 1024;
 const MAX_OPERATIONS = 20;
-const MEMORY_COLUMNS = "id, project_id, kind, memory_key, content, source_ref, provenance, confidence, status, version, created_at, updated_at";
 
 function isUuid(value) {
   return typeof value === "string" && UUID_RE.test(value);
@@ -21,14 +20,44 @@ async function getReceipt(db, operationId) {
 }
 
 async function getMemory(db, id) {
-  return db.prepare("SELECT " + MEMORY_COLUMNS + " FROM memories WHERE id = ?").bind(id).first();
+  return db.prepare(
+    "SELECT id, project_id, kind, memory_key, content, source_ref, provenance, confidence, status, version, created_at, updated_at FROM memories WHERE id = ?",
+  ).bind(id).first();
+}
+
+export function validateSyncOperation(operation) {
+  if (!operation || typeof operation !== "object" || Array.isArray(operation)) {
+    return { error: "invalid_operation" };
+  }
+  const allowed = new Set(["operation_id", "action", "memory_id", "base_version", "memory"]);
+  if (Object.keys(operation).some((key) => !allowed.has(key)) ||
+      !isUuid(operation.operation_id) || !isUuid(operation.memory_id) ||
+      !["UPSERT", "DELETE"].includes(operation.action)) {
+    return { error: "invalid_operation" };
+  }
+  if (operation.base_version !== undefined && operation.base_version !== null &&
+      (!Number.isSafeInteger(operation.base_version) || operation.base_version < 1)) {
+    return { error: "invalid_base_version" };
+  }
+  if (operation.action === "UPSERT" &&
+      (!operation.memory || typeof operation.memory !== "object" || Array.isArray(operation.memory))) {
+    return { error: "invalid_memory" };
+  }
+  if (operation.action === "DELETE" && operation.memory !== undefined) {
+    return { error: "delete_must_not_include_memory" };
+  }
+  return { value: operation };
 }
 
 async function persistConflict(db, operationId, requestHash, response, now) {
   await db.prepare(
-    "INSERT INTO sync_operations (operation_id, request_hash, response_json, created_at) VALUES (?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO sync_operations (operation_id, request_hash, response_json, created_at) VALUES (?, ?, ?, ?)",
   ).bind(operationId, requestHash, JSON.stringify(response), now).run();
-  return response;
+  const receipt = await getReceipt(db, operationId);
+  if (!receipt || receipt.request_hash !== requestHash) {
+    return { operation_id: operationId, applied: false, conflict: true, error: "operation_id_reused" };
+  }
+  return parseStoredJson(receipt.response_json) || response;
 }
 
 async function applyOperation(db, operation) {
@@ -49,6 +78,7 @@ async function applyOperation(db, operation) {
   }
 
   const now = Math.floor(Date.now() / 1000);
+
   if (action === "UPSERT") {
     const checked = validateMemoryInput(operation.memory);
     if (checked.error) return { operation_id, applied: false, error: checked.error };
@@ -60,10 +90,9 @@ async function applyOperation(db, operation) {
     }
 
     const current = await getMemory(db, memory_id);
-    const conflict = (!current && base_version !== null && base_version !== undefined) ||
-      (current && (base_version === null || base_version === undefined ||
-        Number(base_version) !== Number(current.version)));
-    if (conflict) {
+    if ((!current && base_version !== null && base_version !== undefined) ||
+        (current && (base_version === null || base_version === undefined ||
+          Number(base_version) !== Number(current.version)))) {
       return persistConflict(db, operation_id, requestHash, {
         operation_id, memory_id, action, applied: false, conflict: true,
         error: "version_conflict", server_memory: current || null,
@@ -75,39 +104,46 @@ async function applyOperation(db, operation) {
       operation_id, memory_id, action, applied: true,
       created: !current, version: nextVersion, updated_at: now,
     };
-    await db.batch([
-      db.prepare(
-        `INSERT INTO memories
+    const write = current
+      ? db.prepare(
+        `UPDATE memories SET project_id = ?, kind = ?, memory_key = ?, content = ?,
+           source_ref = ?, provenance = ?, confidence = ?, status = ?, version = version + 1,
+           updated_at = ? WHERE id = ? AND version = ?`,
+      ).bind(
+        memory.project_id, memory.kind, memory.memory_key, memory.content, memory.source_ref,
+        memory.provenance, memory.confidence, memory.status, now, memory_id, base_version,
+      )
+      : db.prepare(
+        `INSERT OR IGNORE INTO memories
           (id, project_id, kind, memory_key, content, source_ref, provenance,
            confidence, status, version, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           project_id = excluded.project_id,
-           kind = excluded.kind,
-           memory_key = excluded.memory_key,
-           content = excluded.content,
-           source_ref = excluded.source_ref,
-           provenance = excluded.provenance,
-           confidence = excluded.confidence,
-           status = excluded.status,
-           version = memories.version + 1,
-           updated_at = excluded.updated_at`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       ).bind(
         memory_id, memory.project_id, memory.kind, memory.memory_key, memory.content,
-        memory.source_ref, memory.provenance, memory.confidence, memory.status,
-        current ? current.created_at : now, now,
-      ),
+        memory.source_ref, memory.provenance, memory.confidence, memory.status, now, now,
+      );
+
+    const results = await db.batch([
+      write,
       db.prepare(
-        "INSERT INTO memory_events (id, memory_id, event_type, details_json, created_at) VALUES (?, ?, ?, ?, ?)",
+        `INSERT INTO memory_events (id, memory_id, event_type, details_json, created_at)
+         SELECT ?, ?, ?, ?, ? WHERE changes() = 1`,
       ).bind(
         crypto.randomUUID(), memory_id, current ? "SYNC_UPDATED" : "SYNC_CREATED",
         JSON.stringify({ operation_id, changed_fields: Object.keys(memory).sort(), version: nextVersion }), now,
       ),
       db.prepare(
-        "INSERT INTO sync_operations (operation_id, request_hash, response_json, created_at) VALUES (?, ?, ?, ?)",
+        `INSERT INTO sync_operations (operation_id, request_hash, response_json, created_at)
+         SELECT ?, ?, ?, ? WHERE changes() = 1`,
       ).bind(operation_id, requestHash, JSON.stringify(resultBody), now),
     ]);
-    return resultBody;
+    if (results[0]?.meta?.changes === 1) return resultBody;
+
+    const serverMemory = await getMemory(db, memory_id);
+    return persistConflict(db, operation_id, requestHash, {
+      operation_id, memory_id, action, applied: false, conflict: true,
+      error: "version_conflict", server_memory: serverMemory || null,
+    }, now);
   }
 
   const current = await getMemory(db, memory_id);
@@ -118,21 +154,41 @@ async function applyOperation(db, operation) {
       error: "version_conflict", server_memory: current,
     }, now);
   }
+  if (!current && base_version !== null && base_version !== undefined) {
+    return persistConflict(db, operation_id, requestHash, {
+      operation_id, memory_id, action, applied: false, conflict: true,
+      error: "version_conflict", server_memory: null,
+    }, now);
+  }
+
   const resultBody = {
     operation_id, memory_id, action, applied: true,
     deleted: Boolean(current), updated_at: now,
   };
-  await db.batch([
-    db.prepare("DELETE FROM memories WHERE id = ?").bind(memory_id),
+  if (!current) {
+    await db.prepare(
+      "INSERT INTO sync_operations (operation_id, request_hash, response_json, created_at) VALUES (?, ?, ?, ?)",
+    ).bind(operation_id, requestHash, JSON.stringify(resultBody), now).run();
+    return resultBody;
+  }
+  const results = await db.batch([
+    db.prepare("DELETE FROM memories WHERE id = ? AND version = ?").bind(memory_id, base_version),
     db.prepare(
       `INSERT INTO memory_events (id, memory_id, event_type, details_json, created_at)
        SELECT ?, ?, 'SYNC_DELETED', ?, ? WHERE changes() = 1`,
-    ).bind(crypto.randomUUID(), memory_id, JSON.stringify({ operation_id }), now),
+    ).bind(crypto.randomUUID(), memory_id, JSON.stringify({ operation_id, version: base_version }), now),
     db.prepare(
-      "INSERT INTO sync_operations (operation_id, request_hash, response_json, created_at) VALUES (?, ?, ?, ?)",
+      `INSERT INTO sync_operations (operation_id, request_hash, response_json, created_at)
+       SELECT ?, ?, ?, ? WHERE changes() = 1`,
     ).bind(operation_id, requestHash, JSON.stringify(resultBody), now),
   ]);
-  return resultBody;
+  if (results[0]?.meta?.changes === 1) return resultBody;
+
+  const serverMemory = await getMemory(db, memory_id);
+  return persistConflict(db, operation_id, requestHash, {
+    operation_id, memory_id, action, applied: false, conflict: true,
+    error: "version_conflict", server_memory: serverMemory || null,
+  }, now);
 }
 
 export async function handleMemorySyncRoute(request, env) {
@@ -150,24 +206,8 @@ export async function handleMemorySyncRoute(request, env) {
     return json({ error: "invalid_operation_count" }, 400);
   }
   for (const operation of operations) {
-    if (!operation || typeof operation !== "object" || Array.isArray(operation)) {
-      return json({ error: "invalid_operation" }, 400);
-    }
-    const allowed = new Set(["operation_id", "action", "memory_id", "base_version", "memory"]);
-    if (Object.keys(operation).some((key) => !allowed.has(key)) ||
-        !isUuid(operation.operation_id) || !isUuid(operation.memory_id) ||
-        !["UPSERT", "DELETE"].includes(operation.action)) {
-      return json({ error: "invalid_operation" }, 400);
-    }
-    if (operation.base_version !== undefined && operation.base_version !== null &&
-        (!Number.isSafeInteger(operation.base_version) || operation.base_version < 1)) {
-      return json({ error: "invalid_base_version" }, 400);
-    }
-    if (operation.action === "UPSERT" && (!operation.memory || typeof operation.memory !== "object" ||
-        Array.isArray(operation.memory))) return json({ error: "invalid_memory" }, 400);
-    if (operation.action === "DELETE" && operation.memory !== undefined) {
-      return json({ error: "delete_must_not_include_memory" }, 400);
-    }
+    const checked = validateSyncOperation(operation);
+    if (checked.error) return json({ error: checked.error }, 400);
   }
 
   const results = [];
