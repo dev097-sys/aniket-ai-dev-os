@@ -23,6 +23,7 @@ function showApp() {
   $('#login').hidden = true;
   $('#app').hidden = false;
   refresh();
+  refreshSecuritySessions();
   if (!timer) timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
 }
 
@@ -413,4 +414,4 @@ $('#session-refresh').addEventListener('click', refreshSecuritySessions);
 $('#revoke-sessions').addEventListener('click', revokeAllSessions);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').hidden) refresh(); });
 
-api('/api/tasks').then(() => { showApp(); refreshSecuritySessions(); }).catch(() => {});
+api('/api/tasks').then(() => showApp()).catch(() => {});
