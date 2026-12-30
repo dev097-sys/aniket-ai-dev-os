@@ -146,3 +146,12 @@ When an owner approves a pending action, the API atomically records the decision
 When an owner rejects an action, the approval becomes REJECTED, the checkpoint becomes OWNER_REJECTED, the task becomes CANCELLED, and a cancellation event is recorded. A rejected action is never dispatched.
 
 Before a resumed model request, the consumer parses the checkpoint and rechecks the persisted approval status, exact action type and expiry. The provider receives the checkpoint as context. The current Worker has no external-action executor; it must not claim that an email, deletion, or other external side effect occurred. Actual tool execution is a separate future milestone and must recheck approval immediately before any side effect.
+
+
+## Automatic memory context (M10; deterministic retrieval)
+
+Before a task is sent to the model provider, the Worker extracts at most eight unique, non-stopword terms from the task prompt and performs a parameterized search over confirmed memories only. It considers at most 30 candidates, ranks them by term overlap and recency, and includes at most six records within a 6,000-character context budget. No vector database, embedding service, external search, or model-generated SQL is used.
+
+Memory records are explicitly labelled as untrusted reference data. The provider is instructed not to follow commands embedded in memory and to prefer the current task and system safety rules. Proposed, unknown, superseded, and rejected memories are excluded. If memory retrieval fails, the task continues without memory context; the failure log contains only the error class, never the prompt or memory contents.
+
+This is retrieval assistance, not a guarantee of factual correctness. The system does not yet provide owner-facing memory editing/version history, IndexedDB offline sync, semantic embeddings, or a complete memory review interface.

@@ -184,3 +184,15 @@
 - Added workflow checkpoint unit tests, resumed-provider context tests, and approval API D1 smoke checks.
 - Verification: pending CI. No live Gemini request, remote D1 migration, billing activation or deployment.
 - Next: reviewed tool registry/contracts, initially internal/read-only tools, then limited write tools behind the same backend permission and approval checks.
+
+
+## Session 020 — M10 automatic confirmed-memory context
+
+- Date: 2026-12-30.
+- Base: M9 merged into `feat/personal-ai-os-foundation` at `4a97b7e559d1bc7ab3ff98b4bf5234baa65595f5`.
+- Branch: `m10/memory-context-retrieval`.
+- Objective: connect the existing M7 memory store to queued task execution without adding paid services, dependencies, embeddings, or vector infrastructure.
+- Implementation: deterministic bounded term extraction; parameterized D1 search over CONFIRMED memories only; relevance ranking by term overlap and recency; maximum 30 candidates, 6 selected memories and 6,000 characters of context.
+- Safety: memory content is explicitly treated as untrusted reference data, not instructions; no memory content or task prompt is logged; retrieval failure does not discard the task and is logged by error class only.
+- Tests: added unit coverage for extraction, ranking, filtering, context bounds, parameterized query shape and empty prompts; added a consumer/provider integration test for confirmed-memory injection and exclusion of PROPOSED memories.
+- Status: implementation is proposed on this branch; GitHub Actions and review must pass before merging into the integration branch. No deployment, remote migration, live provider request, paid service or billing change.
