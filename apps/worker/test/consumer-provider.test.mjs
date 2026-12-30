@@ -107,6 +107,61 @@ class FakeStatement {
       return { meta: { changes: 1 } };
     }
 
+    if (this.sql.startsWith("UPDATE agent_runs SET status = ?")) {
+      const [status, statusForStarted, startedAt, statusForCompleted, completedAt, updatedAt, taskId] = this.values;
+      if (!this.db.agentRun || this.db.agentRun.task_id !== taskId) {
+        this.db.lastChanges = 0;
+        return { meta: { changes: 0 } };
+      }
+      this.db.agentRun.status = status;
+      if (statusForStarted === "RUNNING") this.db.agentRun.started_at ??= startedAt;
+      if (statusForCompleted === "COMPLETED" || statusForCompleted === "FAILED") {
+        this.db.agentRun.completed_at = completedAt;
+      }
+      this.db.agentRun.updated_at = updatedAt;
+      this.db.lastChanges = 1;
+      return { meta: { changes: 1 } };
+    }
+
+    if (this.sql.startsWith("UPDATE agent_runs SET status = 'COMPLETED'") ||
+        this.sql.startsWith("UPDATE agent_runs SET status = 'FAILED'") ||
+        this.sql.startsWith("UPDATE agent_runs SET status = 'RETRY_PENDING'")) {
+      const status = this.sql.includes("='COMPLETED'") || this.sql.includes("= 'COMPLETED'") ? "COMPLETED"
+        : this.sql.includes("= 'FAILED'") ? "FAILED" : "RETRY_PENDING";
+      const taskId = status === "RETRY_PENDING" ? this.values[1] : this.values[2];
+      const expectedStatus = status === "RETRY_PENDING" ? this.values[2] : this.values[3];
+      const expectedAttempt = status === "RETRY_PENDING" ? this.values[3] : this.values[4];
+      if (!this.db.agentRun || this.db.agentRun.task_id !== taskId ||
+          this.db.task?.status !== expectedStatus ||
+          this.db.task?.attempt_count !== expectedAttempt) {
+        this.db.lastChanges = 0;
+        return { meta: { changes: 0 } };
+      }
+      this.db.agentRun.status = status;
+      this.db.agentRun.updated_at = this.values[status === "RETRY_PENDING" ? 0 : 1];
+      if (status === "COMPLETED" || status === "FAILED") {
+        this.db.agentRun.completed_at = this.values[0];
+      }
+      this.db.lastChanges = 1;
+      return { meta: { changes: 1 } };
+    }
+
+    if (this.sql.startsWith("INSERT INTO agent_run_events")) {
+      const shouldInsert = !this.sql.includes("AND changes() = 1") || this.db.lastChanges === 1;
+      if (shouldInsert) {
+        const values = this.values;
+        const event = this.sql.includes("'COMPLETED'") ? "COMPLETED"
+          : this.sql.includes("'FAILED'") ? "FAILED"
+          : this.sql.includes("'RETRY_PENDING'") ? "RETRY_PENDING"
+          : values[1];
+        const taskId = values[values.length - 1];
+        const details = values.find((value, index) => typeof value === "string" && value.startsWith("{"));
+        this.db.agentRunEvents.push({ event, task_id: taskId, details: details ? JSON.parse(details) : {} });
+      }
+      this.db.lastChanges = shouldInsert ? 1 : 0;
+      return { meta: { changes: shouldInsert ? 1 : 0 } };
+    }
+
     if (this.sql.includes("error_code = ?, error_message = ?")) {
       const [status, errorCode, errorMessage, updatedAt, taskId, expectedStatus, expectedAttempt] = this.values;
       const task = this.db.task;
@@ -133,6 +188,8 @@ class FakeD1 {
     this.approval = approval;
     this.memories = memories;
     this.events = [];
+    this.agentRun = { id: "22222222-2222-4222-8222-222222222222", task_id: TASK_ID, agent_type: "general", status: "QUEUED" };
+    this.agentRunEvents = [];
     this.lastChanges = 0;
   }
 
@@ -217,6 +274,7 @@ test("non-retryable provider errors fail once and acknowledge the message", asyn
 
   assert.equal(task.status, "FAILED");
   assert.equal(task.error_code, "QUOTA_EXHAUSTED");
+  assert.equal(db.agentRun.status, "FAILED");
   assert.equal(task.error_message, "Gemini free-tier quota is exhausted");
   assert.equal(msg.acknowledged, true);
   assert.equal(msg.retried, false);
@@ -236,6 +294,7 @@ test("retryable provider errors release the lease and request queue retry", asyn
   await handleTaskQueue({ messages: [msg] }, { aniket_ai_os_db: db }, { provider });
 
   assert.equal(task.status, "RETRY_PENDING");
+  assert.equal(db.agentRun.status, "RETRY_PENDING");
   assert.equal(task.error_code, "RATE_LIMIT");
   assert.equal(task.error_message, "Gemini rate limit reached");
   assert.equal(task.lease_until, null);
