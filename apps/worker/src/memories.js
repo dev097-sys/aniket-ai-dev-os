@@ -235,6 +235,109 @@ async function getMemory(id, db) {
   return json({ memory });
 }
 
+async function updateMemory(request, id, db) {
+  if (!isValidUuid(id)) return json({ error: "not_found" }, 404);
+  const body = await readJsonBody(request, MAX_MEMORY_BODY_BYTES);
+  if (body.error === "too_large") return json({ error: "payload_too_large" }, 413);
+  if (body.error) return json({ error: "bad_request" }, 400);
+
+  const existing = await db.prepare(
+    `SELECT id, project_id, kind, memory_key, content, source_ref, provenance,
+            confidence, status, created_at, updated_at
+     FROM memories WHERE id = ?`,
+  ).bind(id).first();
+  if (!existing) return json({ error: "not_found" }, 404);
+
+  const patch = body.data;
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+    return json({ error: "invalid_request" }, 400);
+  }
+  const fields = Object.keys(patch);
+  if (!fields.length || fields.some((field) => !ALLOWED_FIELDS.has(field))) {
+    return json({ error: "unknown_or_forbidden_field" }, 400);
+  }
+  const checked = validateMemoryInput({
+    kind: existing.kind,
+    memory_key: existing.memory_key,
+    content: existing.content,
+    project_id: existing.project_id,
+    source_ref: existing.source_ref,
+    provenance: existing.provenance,
+    confidence: existing.confidence,
+    status: existing.status,
+    ...patch,
+  });
+  if (checked.error) return json({ error: checked.error }, 400);
+  const memory = checked.value;
+
+  if (memory.project_id) {
+    const project = await db.prepare("SELECT id FROM projects WHERE id = ?")
+      .bind(memory.project_id).first();
+    if (!project) return json({ error: "project_not_found" }, 404);
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  await db.batch([
+    db.prepare(
+      `UPDATE memories SET project_id = ?, kind = ?, memory_key = ?, content = ?,
+         source_ref = ?, provenance = ?, confidence = ?, status = ?, updated_at = ?
+       WHERE id = ?`,
+    ).bind(
+      memory.project_id, memory.kind, memory.memory_key, memory.content,
+      memory.source_ref, memory.provenance, memory.confidence, memory.status, now, id,
+    ),
+    db.prepare(
+      `INSERT INTO memory_events (id, memory_id, event_type, details_json, created_at)
+       VALUES (?, ?, 'UPDATED', ?, ?)`,
+    ).bind(crypto.randomUUID(), id, JSON.stringify({ fields_changed: fields.sort() }), now),
+  ]);
+  return getMemory(id, db);
+}
+
+async function exportMemories(url, db) {
+  for (const key of url.searchParams.keys()) {
+    if (key !== "limit" && key !== "cursor") return json({ error: "unknown_query_parameter" }, 400);
+  }
+  const rawLimit = url.searchParams.get("limit");
+  const limit = rawLimit === null ? 100 : Number(rawLimit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 250) {
+    return json({ error: "invalid_limit" }, 400);
+  }
+  const cursor = url.searchParams.get("cursor");
+  let result;
+  if (cursor !== null) {
+    const split = cursor.indexOf(":");
+    const updatedAt = Number(cursor.slice(0, split));
+    const id = cursor.slice(split + 1);
+    if (split < 1 || !Number.isSafeInteger(updatedAt) || !isValidUuid(id)) {
+      return json({ error: "invalid_cursor" }, 400);
+    }
+    result = await db.prepare(
+      `SELECT id, project_id, kind, memory_key, content, source_ref, provenance,
+              confidence, status, created_at, updated_at
+       FROM memories
+       WHERE updated_at < ? OR (updated_at = ? AND id < ?)
+       ORDER BY updated_at DESC, id DESC LIMIT ?`,
+    ).bind(updatedAt, updatedAt, id, limit + 1).all();
+  } else {
+    result = await db.prepare(
+      `SELECT id, project_id, kind, memory_key, content, source_ref, provenance,
+              confidence, status, created_at, updated_at
+       FROM memories ORDER BY updated_at DESC, id DESC LIMIT ?`,
+    ).bind(limit + 1).all();
+  }
+  const rows = result.results || [];
+  const hasMore = rows.length > limit;
+  const memories = rows.slice(0, limit);
+  const last = memories[memories.length - 1];
+  return json({
+    schema_version: 1,
+    exported_at: Math.floor(Date.now() / 1000),
+    memories,
+    next_cursor: hasMore && last ? String(last.updated_at) + ":" + last.id : null,
+  });
+}
+
 async function deleteMemory(id, db) {
   if (!isValidUuid(id)) return json({ error: "not_found" }, 404);
   const existing = await db.prepare("SELECT id FROM memories WHERE id = ?").bind(id).first();
@@ -263,10 +366,15 @@ export async function handleMemoriesRoute(request, env, url) {
     if (request.method === "POST") return createMemory(request, db);
     return methodNotAllowed("GET, POST");
   }
+  if (path === "/api/memories/export") {
+    if (request.method !== "GET") return methodNotAllowed("GET");
+    return exportMemories(url, db);
+  }
 
   const id = path.slice("/api/memories/".length);
   if (!id || id.includes("/")) return json({ error: "not_found" }, 404);
   if (request.method === "GET") return getMemory(id, db);
+  if (request.method === "PATCH") return updateMemory(request, id, db);
   if (request.method === "DELETE") return deleteMemory(id, db);
-  return methodNotAllowed("GET, DELETE");
+  return methodNotAllowed("GET, PATCH, DELETE");
 }
